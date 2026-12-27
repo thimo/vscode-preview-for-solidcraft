@@ -582,6 +582,10 @@
     fitted = false;
   });
   byId('again').addEventListener('click', () => vscode.postMessage({ again: true }));
+  byId('path').addEventListener('click', (event) => {
+    event.preventDefault();
+    vscode.postMessage({ settings: true });
+  });
   byId('open').addEventListener('click', () => vscode.postMessage({ open: true }));
 
   /** The place of the mouse, in pixels from the middle of the tab, to the right and up. */
@@ -938,6 +942,13 @@
     if (data.note !== undefined) {
       note.textContent = data.note;
       note.hidden = !data.note;
+    }
+    if (data.missing !== undefined) {
+      // Without SolidCraft there is only one picture, so there is no other view to go to.
+      byId('missing').hidden = !data.missing;
+      byId('axes').toggleAttribute('hidden', data.missing);
+      byId('home').hidden = data.missing;
+      byId('axes').parentElement.classList.toggle('alone', data.missing);
     }
     if (data.loading !== undefined) {
       loading.hidden = !data.loading;

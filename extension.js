@@ -162,8 +162,10 @@ function page(webview, title) {
   .corner { position: absolute; z-index: 1; top: 8px; right: 12px; width: 104px; height: 104px;
     --chip: var(--vscode-editorWidget-background, #f5f6f8); --ink: var(--vscode-foreground, #36445a);
     --rim: color-mix(in srgb, var(--vscode-foreground, #36445a) 20%, var(--vscode-editor-background, #fff)); }
+  .corner.alone { width: 0; }
   .vscode-light .corner { --ink: #36445a; }
-  h1, #note { margin-right: 190px; }
+  h1, #note, #missing { margin-right: 190px; }
+  #missing { font-size: 13px; }
   #axes { display: block; width: 104px; height: 104px; touch-action: none; cursor: grab; }
   #axes .ring { fill: var(--chip); fill-opacity: 0.6; stroke: var(--rim); }
   #axes:hover .ring { fill-opacity: 1; }
@@ -195,6 +197,7 @@ function page(webview, title) {
 <button id="around" title="Turn the model half a turn" hidden><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M3 13V6.2a4 4 0 0 1 8 0V9.5"/><path fill="currentColor" stroke="currentColor" stroke-width="0.8" stroke-linejoin="round" d="M7.8 9.6h6.4L11 13.6z"/></svg></button></div>
 <h1>${escapeHtml(title)}<span id="loading" class="loading" hidden>Loading 3D model</span></h1>
 <p id="note" hidden></p>
+<p id="missing" hidden><a href="https://solidcraft.io">Install SolidCraft</a> to see the 3D model, or <a href="#" id="path">set the path of solidcraft-cli</a>.</p>
 <div class="stage"><img id="picture" alt="Preview of ${escapeHtml(title)}" hidden><canvas id="model" hidden></canvas></div>
 ${scripts}
 </body>
@@ -286,7 +289,7 @@ function make(out, args, minutes, what, script) {
   }
   const cli = findCli();
   if (!cli) {
-    return Promise.reject(new Error('SolidCraft was not found, so only the stored picture is shown.'));
+    return Promise.reject(Object.assign(new Error('SolidCraft was not found.'), { missing: true }));
   }
   fs.mkdirSync(path.dirname(out), { recursive: true });
   // SolidCraft writes to a temporary name. The file gets its final name when it is complete.
@@ -425,15 +428,19 @@ class ScPreviewProvider {
           send({ picture: asData(png) });
         }
       } catch (err) {
-        if (mine === pictureTurn) {
+        // Without SolidCraft, a kept 3D model can still be shown. The tab tells what to do when there is none.
+        if (mine === pictureTurn && !err.missing) {
           send({ note: err.message });
         }
       }
     };
 
     // Without a 3D model the pictures of the other views are drawn ahead, so that a click on a view shows it at once.
-    const stayWithPictures = (reason) => {
-      send({ model: null, loading: false, note: reason });
+    const stayWithPictures = (reason, missing = false) => {
+      send({ model: null, loading: false, note: reason, missing });
+      if (missing) {
+        return;
+      }
       showPicture();
       drawOtherViews(file, view, this.cacheDir);
     };
@@ -441,22 +448,28 @@ class ScPreviewProvider {
     const show = async () => {
       const mine = ++turn;
       send({ picture: asData(storedPicture(file)), loading: true, note: '' });
+      if (findCli()) {
+        send({ missing: false });
+      }
       showPicture();
       try {
         const model = await exportedModel(file, this.cacheDir);
         if (mine === turn) {
           // The number makes the address new, so that a refresh does not get the previous model.
-          send({ model: `${webview.asWebviewUri(vscode.Uri.file(model))}?${Date.now()}` });
+          send({ missing: false, model: `${webview.asWebviewUri(vscode.Uri.file(model))}?${Date.now()}` });
         }
       } catch (err) {
         if (mine === turn) {
-          stayWithPictures(err.message);
+          stayWithPictures(err.missing ? '' : err.message, err.missing);
         }
       }
     };
 
     const again = () => {
-      forget(file, this.cacheDir);
+      // Without SolidCraft, what is kept cannot be made again.
+      if (findCli()) {
+        forget(file, this.cacheDir);
+      }
       show();
     };
     this.open.set(panel, { show, again });
@@ -473,8 +486,10 @@ class ScPreviewProvider {
         again();
       } else if (message.open) {
         openInSolidCraft(file);
+      } else if (message.settings) {
+        vscode.commands.executeCommand('workbench.action.openSettings', `${SECTION}.programPath`);
       } else if (message.failed) {
-        stayWithPictures(message.failed);
+        stayWithPictures(message.failed, !findCli());
       }
     });
     // Load the design again when SolidCraft saves the file.

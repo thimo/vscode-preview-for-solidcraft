@@ -59,6 +59,17 @@ for (const text of [inside.replace(/[\\"']/g, '\\$&').replace('é', '\\u{e9}'), 
   assert.strictEqual(readPrefs(`{"solidcraft.prefs": ${written}}`).nav, 'blender', written);
 }
 
+// The short codes in a quoted RON text.
+assert.strictEqual(readPrefs('{"solidcraft.prefs": "{\\n\\t\\"preferences\\": {\\"n\\x61v\\": \\"maya\\"}}"}').nav, 'maya');
+
+// A speed outside the range that SolidCraft offers counts as not set.
+for (const speed of [0, 0.2, 4.5, 900, -1]) {
+  assert.strictEqual(follow({ wheel_zoom_speed: speed }).wheelZoomSpeed, 1, String(speed));
+  assert.strictEqual(follow({ wheel_zoom_speed: 3 }, { zoomSpeed: speed }).wheelZoomSpeed, 3, String(speed));
+  assert.strictEqual(follow({ look_at_speed: speed }).animateSpeed, 2, String(speed));
+}
+assert.deepStrictEqual([0.25, 4].map((speed) => follow({ wheel_zoom_speed: speed }).wheelZoomSpeed), [0.25, 4]);
+
 // Buttons that the user has set differently in SolidCraft.
 const mine = follow({ nav: 'solidworks', right_drag_orbits: true, nav_button_map: { middle: 'shift+orbit', left: 'none', extra1: 'pan', right: 'jump' } });
 assert.deepStrictEqual([does(mine, M), does(mine, M, 's'), does(mine, L), does(mine, R)], ['nothing', 'turn', 'nothing', 'turn']);

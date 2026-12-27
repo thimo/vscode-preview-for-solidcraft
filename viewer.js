@@ -252,6 +252,9 @@
     surfaces(false);
     gl.enable(gl.BLEND);
     gl.depthMask(false);
+    // Where a see-through body stands on a solid one, two faces are in the same place. The solid one is shown there, as in
+    // SolidCraft, because the other one is drawn further away.
+    gl.polygonOffset(2, 16);
     surfaces(true);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.uniform1i(uniform.plain, 1);

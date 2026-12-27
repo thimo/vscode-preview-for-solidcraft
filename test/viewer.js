@@ -137,6 +137,7 @@ test('see-through bodies are drawn after the others, and the edge lines last', a
   const [solid, clear, lines] = draws;
   assert.deepStrictEqual([solid.color[3], solid.blend, solid.depthMask, solid.plain], [1, false, true, 0]);
   assert.deepStrictEqual([clear.color, clear.blend, clear.depthMask], [[1, 0, 0, 0.5], true, false]);
+  assert(clear.offset[0] > solid.offset[0] && clear.offset[1] > solid.offset[1], 'the solid face is shown where a see-through one is in the same place');
   assert.deepStrictEqual([solid.count, lines.count, lines.plain], [36, 24, 1]);
   assert.deepStrictEqual(lines.color, [0.14, 0.16, 0.2, 0.85]);
   assert.strictEqual(page.gl.state.depthMask, false);

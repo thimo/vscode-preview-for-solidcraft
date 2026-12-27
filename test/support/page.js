@@ -202,7 +202,9 @@ class WebGl {
   }
   depthFunc() {}
   blendFunc() {}
-  polygonOffset() {}
+  polygonOffset(factor, units) {
+    this.state.offset = [factor, units];
+  }
   useProgram() {}
   uniformMatrix3fv(name, _transpose, values) {
     this.frames.at(-1).turn = [...values];
@@ -226,7 +228,7 @@ class WebGl {
   drawElements(mode, count) {
     this.frames.at(-1).draws.push({
       mode, count, color: this.uniforms.color, plain: this.uniforms.plain, blend: this.state.BLEND,
-      depthMask: this.state.depthMask, array: this.arrays.get(this.array),
+      depthMask: this.state.depthMask, offset: this.state.offset, array: this.arrays.get(this.array),
     });
   }
   drawArrays(mode, _first, count) {

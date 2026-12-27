@@ -77,7 +77,7 @@ Build and install:
 
 ```sh
 python3 build.py
-code --install-extension preview-for-solidcraft-0.8.3.vsix --force
+code --install-extension preview-for-solidcraft-0.8.4.vsix --force
 ```
 
 The preview updates when SolidCraft saves the file again, and the model keeps its position. To see the file as text, use "Reopen Editor With" in

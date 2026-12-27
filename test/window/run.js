@@ -148,6 +148,12 @@ function colours({ width, height, channels, data }, strip) {
     }
   }
   // Where the middle of the orange block is between the left and the right of the model.
+  /** The colour at a place in the model, as parts of its width and height. */
+  found.colour = (across, down) => {
+    const x = Math.round((found.left + across * (found.right - found.left)) * width);
+    const y = Math.round((found.top + down * (found.bottom - found.top)) * height);
+    return [...data.subarray((y * width + x) * channels).subarray(0, 3)];
+  };
   found.block = (found.block / found.orange - found.left) / (found.right - found.left);
   return found;
 }
@@ -270,6 +276,13 @@ async function main() {
     model: true, picture: false, missing: false, note: false, axes: true, home: true, around: true, loading: false,
   });
   passed('a design opens as a 3D model in its own colours, in the middle of the tab');
+
+  // Four places in the foot of the block. The blue of the plate makes the orange grey there, as in SolidCraft.
+  for (const [across, down] of [[0.6, 0.557], [0.64, 0.6], [0.7, 0.6], [0.74, 0.557]]) {
+    const [red, , blue] = first.colour(across, down);
+    assert(Math.abs(red - blue) < 30, `the plate is visible under the see-through block: ${first.colour(across, down)}`);
+  }
+  passed('the plate is visible through the block that stands on it');
 
   const places = await preview.run(() => ['open', 'again', 'home', 'around', 'axes'].map((id) => {
     const box = document.getElementById(id).getBoundingClientRect();

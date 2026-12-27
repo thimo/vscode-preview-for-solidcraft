@@ -4,15 +4,40 @@
 
 - Replies, documents, code and commit messages are in English.
 - The SolidCraft source is in `../solidcraft`. Read it to copy behaviour, and do not change it from here.
-- Raise the version in `package.json` and `README.md` with every change that is installed. Then build, install and commit.
+- Raise the version in `package.json` with every change that is installed. Then run `npm run package`, install the `.vsix` and
+  commit. Describe a change that a user notices under `## Unreleased` in `CHANGELOG.md`.
+- `RELEASING.md` describes a release. Do not release, publish or tag without being asked.
 - VS Code loads a new version after "Developer: Reload Window".
+
+## Code
+
+It is plain JavaScript, without a build step and without dependencies.
+
+| File | Contents |
+|---|---|
+| `extension.js` | The editor that VS Code opens for a `.sc` file. It finds and starts SolidCraft, and keeps the exported files |
+| `camera.js` | Turns, snaps and glides the camera of the 3D model |
+| `axes.js` | Draws the axis widget and handles clicks and drags on it |
+| `controls.js` | Works out the controls from the settings of SolidCraft and VS Code |
+| `glb.js` | Reads the GLB file, and works out the middle, the size and the edge lines of the model |
+| `viewer.js` | Draws the 3D model inside the tab |
+| `sczip.js` | Reads one entry from the zip archive that a `.sc` file is |
+
+- The tab first shows the small stored picture, and then a sharp picture that `solidcraft-cli` draws. The visible bodies are
+  exported as a GLB file in the meantime.
+- Pictures and models are kept in the storage folder that VS Code gives the extension. Pictures are kept per saved version, and
+  of the 3D models only the newest per design.
+- The edge lines are worked out from the mesh, so a smooth transition between two faces has no line.
+- A change of view goes twice as fast as in SolidCraft.
+- `.vscodeignore` keeps files out of the package. The screenshot is left out too, because the Marketplace and VS Code show the
+  one on GitHub.
 
 ## Testing
 
-- Run `node --test test/*.js` to run all tests. The stand-ins that the tests share are in `test/support/`.
+- Run `npm test` to run all quick tests. The stand-ins that the tests share are in `test/support/`.
 - Run `node test/camera.js` after a change to `camera.js`, and `node test/controls.js` after a change to `controls.js` or to
   the settings in `package.json`.
-- Run `node test/window/run.js` after a change to `extension.js`, `viewer.js` or `axes.js`. It opens the design of
+- Run `npm run test:window` after a change to `extension.js`, `viewer.js` or `axes.js`. It opens the design of
   `test/sample/` in a separate VS Code window in the background, uses the mouse there, and closes the window. It needs a
   Mac with SolidCraft and takes about 35 seconds.
 - Test in a real VS Code window. A separate web page does not have the styles that VS Code adds to a tab, and it missed a

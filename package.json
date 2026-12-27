@@ -2,9 +2,27 @@
   "name": "preview-for-solidcraft",
   "displayName": "Preview for SolidCraft",
   "description": "Shows a SolidCraft design file (.sc) as a 3D model that can be turned.",
-  "version": "0.8.4",
-  "publisher": "local",
+  "version": "0.8.5",
+  "publisher": "thimo",
   "license": "MIT",
+  "author": {
+    "name": "Thimo Jansen"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thimo/vscode-preview-for-solidcraft.git"
+  },
+  "bugs": {
+    "url": "https://github.com/thimo/vscode-preview-for-solidcraft/issues"
+  },
+  "homepage": "https://github.com/thimo/vscode-preview-for-solidcraft#readme",
+  "keywords": [
+    "solidcraft",
+    "cad",
+    "3d",
+    "preview",
+    "viewer"
+  ],
   "engines": {
     "vscode": "^1.82.0"
   },
@@ -13,6 +31,13 @@
   ],
   "main": "./extension.js",
   "activationEvents": [],
+  "scripts": {
+    "test": "node --test test/*.js",
+    "test:window": "node test/window/run.js",
+    "package": "vsce package --no-dependencies",
+    "publish:marketplace": "vsce publish --no-dependencies",
+    "release": "scripts/release.sh"
+  },
   "contributes": {
     "customEditors": [
       {

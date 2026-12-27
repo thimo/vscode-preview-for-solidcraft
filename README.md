@@ -1,15 +1,38 @@
 # Preview for SolidCraft
 
-A VS Code extension. It is unofficial, and it is not made or supported by the makers of SolidCraft.
-
-The code is under the [MIT License](LICENSE). The SolidCraft name and logo are not covered by it. They belong to the SolidCraft
-maintainers and are under [their brand licence](https://github.com/tangency-labs/solidcraft/blob/main/LICENSE-BRAND).
-
-Opens a SolidCraft design file (`.sc`) in VS Code as a 3D model. The tab first shows the small picture that SolidCraft
-stores in the file at every save, and then a sharp picture. SolidCraft's command line program exports the visible bodies
-as a GLB file in the meantime, and the 3D model replaces the picture when that file is ready.
+Opens a [SolidCraft](https://solidcraft.io) design (`.sc`) in VS Code as a 3D model that you can turn, move and zoom.
 
 ![An exploded coffee machine in the preview, with the axis widget and the buttons at the top right](media/screenshot.png)
+
+This extension is unofficial. It is not made or supported by the makers of SolidCraft.
+
+## What it does
+
+- Click a `.sc` file in the explorer. The small picture that SolidCraft stores in the design is there at once, and the 3D model
+  follows when SolidCraft has exported it.
+- The mouse and the trackpad work as in your own SolidCraft, because the preview follows its navigation settings.
+- The preview loads the design again after every save, and the model keeps its position.
+- "Open in SolidCraft" opens the design in the app. It is a button in the preview, and a choice in the right-click menu of
+  the explorer.
+
+To see a design as text, use "Reopen Editor With" in VS Code.
+
+## What you need
+
+SolidCraft has to be installed on the same computer, because its program `solidcraft-cli` exports the 3D model. The preview looks
+for that program in these places, in this order:
+
+1. The setting `previewForSolidcraft.programPath`
+2. The environment variable `SOLIDCRAFT_CLI`
+3. `/Applications/SolidCraft.app` on a Mac
+4. `%ProgramFiles%\SolidCraft` and `%LOCALAPPDATA%\Programs\SolidCraft` on Windows
+5. The folders of the `PATH`
+6. `~/.local/bin`
+
+Without SolidCraft, the preview shows the 3D model that it kept from an earlier time, as long as the design has not changed. When
+there is none, it shows the small stored picture.
+
+## Controls
 
 These are the controls with the Fusion mouse mapping and free orbit:
 
@@ -28,11 +51,13 @@ These are the controls with the Fusion mouse mapping and free orbit:
 | Refresh button | Exports the design again |
 | Button with the SolidCraft logo | Opens the design in SolidCraft |
 
-The preview follows the navigation settings of your own SolidCraft. It uses the controls above when it cannot read them.
-A change of view goes twice as fast as in SolidCraft. The model turns around its middle while the tab shows that
-point, and else around the middle of the tab. The left button turns the model when the mapping does not use it.
+The model turns around its middle while the tab shows that point, and else around the middle of the tab. The left button turns the
+model when the mapping does not use it.
 
-A setting in VS Code goes before the one in SolidCraft, and a change applies to the open previews at once:
+## Settings
+
+The preview follows the navigation settings of SolidCraft, and uses the controls above when it cannot read them. A setting in
+VS Code goes before the one in SolidCraft, and a change applies to the open previews at once.
 
 | Setting | What it sets | Choices |
 |---|---|---|
@@ -45,51 +70,40 @@ A setting in VS Code goes before the one in SolidCraft, and a change applies to 
 | `previewForSolidcraft.animation` | Whether a change of view is animated | Follow SolidCraft, on or off |
 | `previewForSolidcraft.programPath` | The path of `solidcraft-cli` | Empty to search for it |
 
-A mapping that you choose in VS Code brings its own wheel direction, as in SolidCraft. Automatic scrolling recognises a
-trackpad on a Mac only.
+A mapping that you choose in VS Code brings its own wheel direction, as in SolidCraft.
 
-These parts of SolidCraft's navigation are left out:
+## Test status
 
-- The mappings CATIA, NX and FreeCAD use two mouse buttons at once, and Touchpad uses no button. The preview uses Fusion for them.
-- The side buttons of a mouse do nothing.
-- FreeCAD Gesture has no tilting with two buttons, and a middle click does not set the turning point.
-- The model always turns around the point described above, also when SolidCraft is set to the origin or the pointer.
-
-The picture stays when a design cannot be exported, with the reason above it. The axis widget and the house button
-then switch between drawn pictures. The edge lines are worked out from the mesh, so a smooth transition between two faces has no line.
-
-Pictures and models are kept outside the repository, in the storage folder that VS Code gives the extension. Pictures
-are kept per saved version, and of the 3D models only the newest per design. A design with scan data can take minutes to
-export the first time.
-
-| File | Contents |
+| System | Status |
 |---|---|
-| `extension.js` | The editor that VS Code opens for a `.sc` file |
-| `camera.js` | Turns, snaps and glides the camera of the 3D model |
-| `axes.js` | Draws the axis widget and handles clicks and drags on it |
-| `controls.js` | Works out the controls from the settings of SolidCraft and VS Code |
-| `glb.js` | Reads the GLB file, and works out the middle, the size and the edge lines of the model |
-| `viewer.js` | Draws the 3D model inside the tab |
-| `sczip.js` | Reads one entry from the zip archive that a `.sc` file is |
-| `build.py` | Packs the folder into a `.vsix` file |
+| Mac | Tested with macOS 27.0.1, VS Code 1.151.1 and SolidCraft 0.74.0 |
+| Windows | Not tested. The code for it is written, and automatic tests imitate the system |
+| Linux | Not tested. The code for it is written, and automatic tests imitate the system |
 
-Build and install:
+Does something not work on Windows or Linux? Please [open an issue](https://github.com/thimo/vscode-preview-for-solidcraft/issues).
+
+## Known limits
+
+- Automatic scrolling recognises a trackpad on a Mac only. Set `previewForSolidcraft.scrolling` to Trackpad on another computer.
+- The mappings CATIA, NX and FreeCAD use two mouse buttons at once, and Touchpad uses no button. The preview uses Fusion for them.
+- FreeCAD Gesture has no tilting with two buttons, and a middle click does not set the turning point.
+- The side buttons of a mouse do nothing.
+- The turning point is always the one described under Controls, also when SolidCraft is set to the origin or the pointer.
+- A design with scan data can take minutes to export the first time.
+- A design that SolidCraft cannot export stays a picture, with the reason above it. The axis widget and the house button then
+  switch between drawn pictures.
+
+## Install from the source
+
+The extension is not on the VS Code Marketplace yet. To build it, you need [Node.js](https://nodejs.org) and
+[vsce](https://github.com/microsoft/vscode-vsce):
 
 ```sh
-python3 build.py
-code --install-extension preview-for-solidcraft-0.8.4.vsix --force
+npm run package
+code --install-extension preview-for-solidcraft-<version>.vsix
 ```
 
-The preview updates when SolidCraft saves the file again, and the model keeps its position. To see the file as text, use "Reopen Editor With" in
-VS Code.
+## Licence
 
-The button "Open in SolidCraft" opens the design in the app. The same choice is in the right-click menu of a `.sc` file in the
-explorer. It opens the app that the command line program belongs to, and else the program that is set for `.sc` files.
-This is only tested on a Mac.
-
-The command line program is looked for in this order: the setting `programPath`, the environment variable `SOLIDCRAFT_CLI`,
-`/Applications/SolidCraft.app` on a Mac, `Program Files\SolidCraft` and `%LOCALAPPDATA%\Programs\SolidCraft` on Windows, the
-folders of the `PATH`, and then `~/.local/bin`. Only the Mac location is tested.
-
-Without SolidCraft, the preview shows the 3D model that it kept from an earlier time, as long as the design has not changed.
-When there is none, it shows the small stored picture and tells how to get the 3D model.
+The code is under the [MIT License](LICENSE). The SolidCraft name and logo are not covered by it. They belong to the SolidCraft
+maintainers and are under [their brand licence](https://github.com/tangency-labs/solidcraft/blob/main/LICENSE-BRAND).

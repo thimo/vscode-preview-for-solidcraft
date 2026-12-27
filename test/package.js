@@ -1,4 +1,4 @@
-// Checks that what package.json declares is what the code uses, and that build.py packs all that the extension loads.
+// Checks that what package.json declares is what the code uses, and that the package holds all that the extension loads.
 const assert = require('assert');
 const test = require('node:test');
 const { spawnSync } = require('child_process');
@@ -106,30 +106,24 @@ test('the elements that the scripts of the tab ask for are in its HTML', () => {
   }
 });
 
-test('the README names the version of package.json', () => {
-  const versions = [...read('README.md').matchAll(new RegExp(`${manifest.name}-([\\d.]+)\\.vsix`, 'g'))].map((found) => found[1]);
-  assert(versions.length);
-  assert.deepStrictEqual([...new Set(versions)], [manifest.version]);
-});
+const vsce = spawnSync('vsce', ['--version']).status === 0;
 
-const python = spawnSync('python3', ['--version']).status === 0;
-
-test('build.py packs everything that the extension loads', { skip: !python && 'python3 is not installed' }, (t) => {
-  // The build runs on a copy, so that it leaves no file in the repository.
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-preview-build-'));
+test('the package holds everything that the extension loads, and nothing else', { skip: !vsce && 'vsce is not installed' }, (t) => {
+  // The packing runs on a copy, so that it leaves no file in the repository.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-preview-package-'));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   for (const entry of fs.readdirSync(ROOT)) {
-    if (!['.git', '.claude', 'tmp', 'node_modules', 'test'].includes(entry) && !entry.endsWith('.vsix')) {
+    if (!['.git', 'node_modules'].includes(entry) && !entry.endsWith('.vsix')) {
       fs.cpSync(path.join(ROOT, entry), path.join(folder, entry), { recursive: true });
     }
   }
-  const built = spawnSync('python3', ['build.py'], { cwd: folder, encoding: 'utf8' });
-  assert.strictEqual(built.status, 0, built.stderr);
-  const vsix = fs.readFileSync(path.join(folder, `${manifest.name}-${manifest.version}.vsix`));
-  const packed = (name) => readEntry(vsix, name);
+  const made = spawnSync('vsce', ['package', '--no-dependencies', '--out', 'made.vsix'], { cwd: folder, encoding: 'utf8' });
+  assert.strictEqual(made.status, 0, made.stderr);
+  assert(!/WARNING/.test(made.stdout + made.stderr), made.stdout + made.stderr);
+  const vsix = fs.readFileSync(path.join(folder, 'made.vsix'));
 
-  // The files that the main file requires, and those that these require, and the scripts of the tab.
-  const needed = new Set(['package.json', 'README.md', path.posix.normalize(manifest.main), ...SCRIPTS]);
+  // The main file, the files that it requires, and the scripts of the tab.
+  const needed = new Set(['package.json', path.posix.normalize(manifest.main), ...SCRIPTS]);
   for (const name of needed) {
     if (name.endsWith('.js')) {
       for (const [, required] of read(name).matchAll(/require\('(\.\/[\w-]+)(?:\.js)?'\)/g)) {
@@ -137,16 +131,16 @@ test('build.py packs everything that the extension loads', { skip: !python && 'p
       }
     }
   }
-  for (const [, picture] of read('README.md').matchAll(/!\[[^\]]*\]\((?!https?:)([^)]+)\)/g)) {
-    needed.add(picture);
-  }
-  assert(needed.has('sczip.js') && needed.has('glb.js') && needed.has('media/screenshot.png'));
+  assert(needed.has('sczip.js') && needed.has('glb.js'));
   for (const name of needed) {
-    const data = packed(`extension/${name}`);
+    const data = readEntry(vsix, `extension/${name}`);
     assert(data, `${name} is not in the package`);
     assert(data.equals(fs.readFileSync(path.join(ROOT, name))), name);
   }
-  assert(packed('extension/LICENSE.txt').equals(fs.readFileSync(path.join(ROOT, 'LICENSE'))));
-  const list = packed('extension.vsixmanifest').toString();
-  assert(list.includes(`Version="${manifest.version}"`) && list.includes(`Id="${manifest.name}"`));
+
+  const listed = spawnSync('vsce', ['ls', '--no-dependencies'], { cwd: folder, encoding: 'utf8' }).stdout.trim().split('\n');
+  const documents = ['README.md', 'CHANGELOG.md', 'LICENSE', ...(manifest.icon ? [manifest.icon] : [])];
+  assert.deepStrictEqual(listed.sort(), [...needed, ...documents].sort());
+  const shown = readEntry(vsix, 'extension/readme.md').toString();
+  assert(shown.includes('](https://github.com/thimo/vscode-preview-for-solidcraft/raw/HEAD/media/screenshot.png)'), 'the screenshot comes from GitHub');
 });

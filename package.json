@@ -2,7 +2,7 @@
   "name": "preview-for-solidcraft",
   "displayName": "Preview for SolidCraft",
   "description": "Shows a SolidCraft design file (.sc) as a 3D model that can be turned.",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "publisher": "local",
   "license": "MIT",
   "engines": {
@@ -142,9 +142,26 @@
         "command": "scPreview.refresh",
         "title": "Refresh SolidCraft preview",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "scPreview.open",
+        "title": "Open in SolidCraft"
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "scPreview.open",
+          "when": "false"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "scPreview.open",
+          "when": "resourceScheme == file && resourceExtname == .sc",
+          "group": "navigation"
+        }
+      ],
       "editor/title": [
         {
           "command": "scPreview.refresh",

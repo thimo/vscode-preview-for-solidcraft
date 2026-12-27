@@ -76,14 +76,15 @@ Build and install:
 
 ```sh
 python3 build.py
-code --install-extension preview-for-solidcraft-0.8.1.vsix --force
+code --install-extension preview-for-solidcraft-0.8.2.vsix --force
 ```
 
 The preview updates when SolidCraft saves the file again, and the model keeps its position. To see the file as text, use "Reopen Editor With" in
 VS Code.
 
-The button "Open in SolidCraft" opens the design in the app. On a Mac this is the app that the command line program
-belongs to. On Windows and Linux it is the program that is set for `.sc` files, which is not tested.
+The button "Open in SolidCraft" opens the design in the app. The same choice is in the right-click menu of a `.sc` file in the
+explorer. It opens the app that the command line program belongs to, and else the program that is set for `.sc` files.
+This is only tested on a Mac.
 
 The command line program is looked for in this order: the setting `programPath`, the environment variable `SOLIDCRAFT_CLI`,
 `/Applications/SolidCraft.app` on a Mac, `Program Files\SolidCraft` on Windows, and then the folders of the `PATH`.

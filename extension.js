@@ -530,6 +530,11 @@ function activate(context) {
       }
     }),
     vscode.commands.registerCommand('scPreview.refresh', () => provider.refreshActive()),
+    // The explorer gives the file under the mouse, and all selected files.
+    vscode.commands.registerCommand('scPreview.open', (uri, selected) => {
+      const files = (selected && selected.length ? selected : [uri]).map((one) => one.fsPath);
+      files.filter((file) => path.extname(file) === '.sc').forEach(openInSolidCraft);
+    }),
     vscode.window.registerCustomEditorProvider('scPreview.viewer', provider, {
       supportsMultipleEditorsPerDocument: true,
       webviewOptions: { retainContextWhenHidden: true },

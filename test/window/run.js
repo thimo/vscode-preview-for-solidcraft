@@ -195,6 +195,8 @@ async function main() {
   execFileSync('open', ['-g', '-n', '-a', 'Visual Studio Code', '--env', `SOLIDCRAFT_SETTINGS_DIR=${inside('solidcraft')}`, '--args',
     '--user-data-dir', inside('user'), '--extensions-dir', inside('extensions'), `--extensionDevelopmentPath=${ROOT}`,
     '--disable-workspace-trust', '--skip-welcome', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
+    // The window is not shown, unless SHOW=1 is set to watch the test.
+    ...(process.env.SHOW ? [] : ['--hidden-window', `--extensionTestsPath=${path.join(__dirname, 'stay-open.js')}`]),
     `--remote-debugging-port=${port}`, '--new-window', inside('designs')]);
   const targets = async () => {
     try {

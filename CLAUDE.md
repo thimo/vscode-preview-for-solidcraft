@@ -41,12 +41,13 @@ It is plain JavaScript, without a build step and without dependencies.
 - Run `node test/camera.js` after a change to `camera.js`, and `node test/controls.js` after a change to `controls.js` or to
   the settings in `package.json`.
 - Run `npm run test:window` after a change to `extension.js`, `designs.js` or to a script of a tab. It opens the design of
-  `test/sample/` in a separate VS Code window in the background, uses the mouse there, and closes the window. It needs a
-  Mac with SolidCraft and takes about a minute.
+  `test/sample/` in a separate VS Code that does not show its window, and uses the mouse there. It needs a Mac with SolidCraft
+  and takes about a minute. Run `SHOW=1 npm run test:window` to watch it.
 - Test in a real VS Code window. A separate web page does not have the styles that VS Code adds to a tab, and it missed a
   fault for that reason. Do not start a web server for a test.
 - Start a separate window with its own settings in the background:
   `open -g -n -a "Visual Studio Code" --args --user-data-dir <temporary folder> --extensions-dir <temporary folder>
   --extensionDevelopmentPath=<this folder> --disable-workspace-trust --disable-backgrounding-occluded-windows
-  --disable-renderer-backgrounding --new-window <folder with .sc files>`.
+  --disable-renderer-backgrounding --hidden-window --extensionTestsPath=<this folder>/test/window/stay-open.js
+  --new-window <folder with .sc files>`. Without `--hidden-window`, macOS can switch to another desktop.
   Close only that window afterwards.

@@ -1,0 +1,10 @@
+[
+  { "command": "solid.box", "params": { "name": "Plate", "body_name": "Plate", "length": 40, "width": 24, "height": 6, "corner": [0, 0, 0] } },
+  { "command": "solid.hole", "params": { "name": "Hole", "body": "Plate", "position": [10, 12, 6], "diameter": 8 } },
+  { "command": "solid.fillet", "params": { "name": "Round corners", "body": "Plate", "edges": [[40, 0, 3], [40, 24, 3]], "radius": 4 } },
+  { "command": "solid.box", "params": { "name": "Block", "body_name": "Block", "operation": "new", "length": 10, "width": 10, "height": 12, "corner": [24, 7, 6] } },
+  { "command": "solid.box", "params": { "name": "Hidden", "body_name": "Hidden", "operation": "new", "length": 10, "width": 10, "height": 50, "corner": [60, 0, 0] } },
+  { "command": "appearance.assign", "params": { "bodies": ["Plate"], "color": "#2f6fb0" } },
+  { "command": "appearance.assign", "params": { "bodies": ["Block"], "color": "#f08020", "opacity": 0.5 } },
+  { "command": "browser.visibility", "params": { "items": ["Hidden"], "visible": false } }
+]

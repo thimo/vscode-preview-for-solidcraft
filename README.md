@@ -9,6 +9,8 @@ Opens a SolidCraft design file (`.sc`) in VS Code as a 3D model. The tab first s
 stores in the file at every save, and then a sharp picture. SolidCraft's command line program exports the visible bodies
 as a GLB file in the meantime, and the 3D model replaces the picture when that file is ready.
 
+![An exploded coffee machine in the preview, with the axis widget and the buttons at the top right](media/screenshot.png)
+
 These are the controls with the Fusion mouse mapping and free orbit:
 
 | Control | What it does |

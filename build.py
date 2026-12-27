@@ -9,7 +9,7 @@ import zipfile
 
 here = pathlib.Path(__file__).parent
 package = json.loads((here / "package.json").read_text())
-files = ["package.json", "extension.js", "camera.js", "axes.js", "controls.js", "viewer.js", "sczip.js", "README.md"]
+files = ["package.json", "extension.js", "camera.js", "axes.js", "controls.js", "viewer.js", "sczip.js", "README.md", "media/screenshot.png"]
 
 manifest = f"""<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsix-schema/2011">
@@ -38,6 +38,7 @@ content_types = """<?xml version="1.0" encoding="utf-8"?>
   <Default Extension=".js" ContentType="application/javascript"/>
   <Default Extension=".md" ContentType="text/markdown"/>
   <Default Extension=".txt" ContentType="text/plain"/>
+  <Default Extension=".png" ContentType="image/png"/>
   <Default Extension=".vsixmanifest" ContentType="text/xml"/>
 </Types>
 """

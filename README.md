@@ -68,7 +68,8 @@ export the first time.
 | `camera.js` | Turns, snaps and glides the camera of the 3D model |
 | `axes.js` | Draws the axis widget and handles clicks and drags on it |
 | `controls.js` | Works out the controls from the settings of SolidCraft and VS Code |
-| `viewer.js` | Reads the GLB file and draws the 3D model inside the tab |
+| `glb.js` | Reads the GLB file, and works out the middle, the size and the edge lines of the model |
+| `viewer.js` | Draws the 3D model inside the tab |
 | `sczip.js` | Reads one entry from the zip archive that a `.sc` file is |
 | `build.py` | Packs the folder into a `.vsix` file |
 

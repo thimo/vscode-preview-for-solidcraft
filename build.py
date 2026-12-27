@@ -9,7 +9,7 @@ import zipfile
 
 here = pathlib.Path(__file__).parent
 package = json.loads((here / "package.json").read_text())
-files = ["package.json", "extension.js", "camera.js", "axes.js", "controls.js", "viewer.js", "sczip.js", "README.md", "media/screenshot.png"]
+files = ["package.json", "extension.js", "camera.js", "axes.js", "controls.js", "glb.js", "viewer.js", "sczip.js", "README.md", "media/screenshot.png"]
 
 manifest = f"""<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsix-schema/2011">

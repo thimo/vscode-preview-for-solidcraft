@@ -133,7 +133,7 @@ const escapeHtml = (text) =>
 
 function page(webview, title) {
   const nonce = crypto.randomBytes(16).toString('hex');
-  const scripts = ['camera.js', 'axes.js', 'controls.js', 'viewer.js'].map((name) => {
+  const scripts = ['camera.js', 'axes.js', 'controls.js', 'glb.js', 'viewer.js'].map((name) => {
     const address = webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, name)));
     return `<script nonce="${nonce}" src="${address}"></script>`;
   }).join('\n');

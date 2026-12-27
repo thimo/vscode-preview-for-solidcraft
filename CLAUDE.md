@@ -12,6 +12,9 @@
 - Run `node --test test/*.js` to run all tests. The stand-ins that the tests share are in `test/support/`.
 - Run `node test/camera.js` after a change to `camera.js`, and `node test/controls.js` after a change to `controls.js` or to
   the settings in `package.json`.
+- Run `node test/window/run.js` after a change to `extension.js`, `viewer.js` or `axes.js`. It opens the design of
+  `test/sample/` in a separate VS Code window in the background, uses the mouse there, and closes the window. It needs a
+  Mac with SolidCraft and takes about 35 seconds.
 - Test in a real VS Code window. A separate web page does not have the styles that VS Code adds to a tab, and it missed a
   fault for that reason. Do not start a web server for a test.
 - Start a separate window with its own settings in the background:

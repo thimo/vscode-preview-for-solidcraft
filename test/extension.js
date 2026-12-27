@@ -468,7 +468,6 @@ test('an export that takes too long is stopped', async (t) => {
 // Fault: execFile throws at once for a file that is executable but is not a program. make() then keeps the failed export
 // in its list, so every later request gets the same error. Its timer also calls stop() without a program.
 test('an export can be tried again after a program that cannot be started is replaced', {
-  todo: 'make() keeps an export whose program could not be started',
   skip: process.platform === 'win32' && 'Windows starts programs in another way',
 }, async (t) => {
   const made = setUp(t);
@@ -477,7 +476,8 @@ test('an export can be tried again after a program that cannot be started is rep
   made.direct.add(made.program);
   const file = made.design('part.sc');
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  await assert.rejects(made.extension.exportedModel(file, made.cache), { code: 'ENOEXEC' });
+  await assert.rejects(made.extension.exportedModel(file, made.cache), /^Error: SolidCraft could not export the 3D model: .*ENOEXEC/);
+  t.mock.timers.tick(21 * 60000);
   made.direct.clear();
   made.install();
   await made.extension.exportedModel(file, made.cache);
@@ -527,6 +527,8 @@ function openPreview(made, provider, file, { active = false } = {}) {
   };
   provider.resolveCustomEditor(provider.openCustomDocument(made.vscode.api.Uri.file(file)), tab.panel);
   tab.watcher = made.vscode.watchers.at(-1);
+  /** Tells the extension that the file `saved` in the folder of the design changed. */
+  tab.save = (saved = file) => tab.watcher.change.forEach((listener) => listener(made.vscode.api.Uri.file(saved)));
   tab.all = (name) => tab.messages.filter((message) => message[name] !== undefined).map((message) => message[name]);
   /** Forgets the messages so far, so that next() only sees new ones. */
   tab.clear = () => (tab.messages.length = 0);
@@ -609,10 +611,27 @@ test('a design that SolidCraft saves is loaded again', async (t) => {
   tab.tell({ ready: true });
   await tab.next('model');
   await made.idle();
-  assert.deepStrictEqual([tab.watcher.folder, tab.watcher.pattern], [made.folder, 'part.sc']);
+  assert.deepStrictEqual([tab.watcher.folder, tab.watcher.pattern], [made.folder, '*']);
   made.design('part.sc', 'a design that was changed');
   tab.clear();
-  tab.watcher.change.forEach((listener) => listener());
+  tab.save();
+  await tab.next('model');
+  assert.strictEqual(made.exports(), 2);
+});
+
+test('only the design itself is loaded again, also with brackets in its name', async (t) => {
+  const made = setUp(t);
+  made.install();
+  const file = made.design('part [v2].sc');
+  const tab = openPreview(made, made.activate(), file);
+  tab.tell({ ready: true });
+  await tab.next('model');
+  await made.idle();
+  made.design('part [v2].sc', 'a design that was changed');
+  tab.clear();
+  tab.save(made.design('part v.sc'));
+  assert.deepStrictEqual(tab.messages, []);
+  tab.save();
   await tab.next('model');
   assert.strictEqual(made.exports(), 2);
 });
@@ -626,7 +645,7 @@ test('the stopped export of an older version does not reach the tab', async (t) 
   await until(() => made.exports() === 1);
   made.design('part.sc', 'a design that was changed');
   made.mode('write');
-  tab.watcher.change.forEach((listener) => listener());
+  tab.save();
   await tab.next('model');
   await made.idle();
   assert.deepStrictEqual(tab.messages.filter((message) => message.model === null), []);

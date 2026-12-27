@@ -77,7 +77,7 @@ Build and install:
 
 ```sh
 python3 build.py
-code --install-extension preview-for-solidcraft-0.8.2.vsix --force
+code --install-extension preview-for-solidcraft-0.8.3.vsix --force
 ```
 
 The preview updates when SolidCraft saves the file again, and the model keeps its position. To see the file as text, use "Reopen Editor With" in
@@ -88,8 +88,8 @@ explorer. It opens the app that the command line program belongs to, and else th
 This is only tested on a Mac.
 
 The command line program is looked for in this order: the setting `programPath`, the environment variable `SOLIDCRAFT_CLI`,
-`/Applications/SolidCraft.app` on a Mac, `Program Files\SolidCraft` on Windows, and then the folders of the `PATH`.
-Only the Mac location is tested.
+`/Applications/SolidCraft.app` on a Mac, `Program Files\SolidCraft` and `%LOCALAPPDATA%\Programs\SolidCraft` on Windows, the
+folders of the `PATH`, and then `~/.local/bin`. Only the Mac location is tested.
 
 Without SolidCraft, the preview shows the 3D model that it kept from an earlier time, as long as the design has not changed.
 When there is none, it shows the small stored picture and tells how to get the 3D model.

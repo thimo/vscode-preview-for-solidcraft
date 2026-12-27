@@ -302,7 +302,7 @@ function make(out, args, minutes, what, script) {
       late = true;
       stop(job.child);
     }, minutes * 60000);
-    job.child = execFile(cli, args(part), { windowsHide: true }, (err, _stdout, stderr) => {
+    const finished = (err, _stdout, stderr) => {
       clearTimeout(timer);
       if (making.get(out) === job) {
         making.delete(out);
@@ -321,12 +321,21 @@ function make(out, args, minutes, what, script) {
       } catch (error) {
         reject(error);
       }
-    });
+    };
+    try {
+      job.child = execFile(cli, args(part), { windowsHide: true }, finished);
+    } catch (error) {
+      // The file is there, but the system cannot run it as a program.
+      finished(error);
+      return;
+    }
     // An error here means that the program stopped early, which the function above already reports.
     job.child.stdin.on('error', () => {});
     job.child.stdin.end(script ? JSON.stringify(script(part)) : '');
   });
-  making.set(out, job);
+  if (job.child) {
+    making.set(out, job);
+  }
   return job.done;
 }
 
@@ -492,12 +501,18 @@ class ScPreviewProvider {
         stayWithPictures(message.failed, !findCli());
       }
     });
-    // Load the design again when SolidCraft saves the file.
+    // Load the design again when SolidCraft saves the file. The name is not used as the pattern, because characters such as
+    // [ and ] have a meaning there.
     const watcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), name)
+      new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), '*')
     );
-    watcher.onDidChange(show);
-    watcher.onDidCreate(show);
+    const saved = (uri) => {
+      if (path.basename(uri.fsPath) === name) {
+        show();
+      }
+    };
+    watcher.onDidChange(saved);
+    watcher.onDidCreate(saved);
     panel.onDidDispose(() => {
       turn++;
       pictureTurn++;

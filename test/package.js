@@ -17,7 +17,7 @@ const { contributes } = manifest;
 
 /** Activates the extension with a stand-in for `vscode` that notes the names that the extension uses. */
 function used() {
-  const found = { commands: [], editors: [], settings: new Set(), opened: [] };
+  const found = { commands: [], editors: [], settings: new Set(), opened: [], restored: [] };
   const ignore = () => {};
   const vscode = {
     Uri: { file: (fsPath) => ({ fsPath }) },
@@ -27,7 +27,10 @@ function used() {
       onDidChangeConfiguration: ignore,
       createFileSystemWatcher: () => ({ onDidChange: ignore, onDidCreate: ignore, onDidDelete: ignore }),
     },
-    window: { registerCustomEditorProvider: (type) => found.editors.push(type) },
+    window: {
+      registerCustomEditorProvider: (type) => found.editors.push(type),
+      registerWebviewPanelSerializer: (type) => found.restored.push(type),
+    },
     commands: { registerCommand: (name) => found.commands.push(name), executeCommand: ignore },
   };
   const original = Module._load;
@@ -65,6 +68,11 @@ test('the view type of package.json is the one that the extension registers', ()
     assert(declared.includes(type), type);
   }
   assert.deepStrictEqual(contributes.customEditors[0].selector, [{ filenamePattern: '*.sc' }]);
+});
+
+test('VS Code starts the extension for each kind of tab that it restores', () => {
+  assert(names.restored.length);
+  names.restored.forEach((type) => assert(manifest.activationEvents.includes(`onWebviewPanel:${type}`), type));
 });
 
 test('the settings of package.json are those that the extension reads', () => {

@@ -29,6 +29,10 @@ if (mode === 'fail') {
   console.error('Reading the design\\nThe design is damaged.');
   process.exit(1);
 }
+if (mode === 'slow') {
+  fs.writeFileSync(path.join(__dirname, 'slow-' + process.pid), '');
+  setTimeout(() => fs.writeFileSync(out, 'late'), 2000);
+}
 if (mode === 'wait') {
   setTimeout(() => {}, 8000);
 }
@@ -38,7 +42,7 @@ if (mode === 'wait') {
 function fakeVscode() {
   const made = {
     settings: {}, watchers: [], commands: {}, errors: [], external: [], executed: [], configured: [], provider: null,
-    opens: true, panels: [], designs: [],
+    opens: true, panels: [], designs: [], serializers: {},
   };
   const listen = (list) => (listener) => list.push(listener);
   made.api = {
@@ -68,6 +72,7 @@ function fakeVscode() {
     window: {
       showErrorMessage: (message) => made.errors.push(message),
       registerCustomEditorProvider: (_type, provider) => (made.provider = provider),
+      registerWebviewPanelSerializer: (type, serializer) => (made.serializers[type] = serializer),
       createWebviewPanel: (_type, title) => {
         const panel = { title, messages: [] };
         made.panels.push(panel);
@@ -273,7 +278,7 @@ function temporaryFolder(t) {
 
 /**
  * The extension with real files in a temporary folder. `install` puts the stand-in for solidcraft-cli there, where the
- * extension finds it, and `mode` sets what it does: `write`, `fail`, `nothing` or `wait`.
+ * extension finds it, and `mode` sets what it does: `write`, `fail`, `nothing`, `slow` or `wait`.
  */
 function setUp(t, { platform } = {}) {
   const folder = temporaryFolder(t);
@@ -408,6 +413,81 @@ test('a changed design gets a new model, and the models of its older versions ar
   const second = await made.extension.exportedModel(file, made.cache);
   assert.notStrictEqual(second, first);
   assert.deepStrictEqual(made.kept(), [other, second, running].map((name) => path.basename(name)).sort());
+});
+
+test('a changed design gets a new picture, and the pictures of its older versions are removed', async (t) => {
+  const made = setUp(t);
+  made.install();
+  const file = made.design('part.sc');
+  const other = made.design('other.sc');
+  await made.extension.drawnPicture(other, 'iso', made.cache);
+  await made.extension.drawnPicture(file, 'iso', made.cache);
+  await made.extension.drawnPicture(file, 'top', made.cache);
+  assert.strictEqual(made.kept().length, 3, 'the views of one version are kept together');
+  made.design('part.sc', 'a design that was changed');
+  await made.extension.drawnPicture(file, 'iso', made.cache);
+  const names = [other, file].map((one) => path.basename(made.extension.keptName(one, 'iso', made.cache)));
+  assert.deepStrictEqual(made.kept(), names.sort());
+});
+
+test('a new picture does not stop a picture or a model that another tab waits for', async (t) => {
+  const made = setUp(t, { platform: 'linux' });
+  made.install('slow');
+  const file = made.design('part.sc');
+  const stopped = [];
+  const waiting = [made.extension.drawnPicture(file, 'iso', made.cache), made.extension.exportedModel(file, made.cache)]
+    .map((one) => one.catch(() => stopped.push(one)));
+  await until(() => fs.readdirSync(path.dirname(made.program)).filter((name) => name.startsWith('slow-')).length === 2);
+  made.design('part.sc', 'a design that was changed');
+  made.mode('write');
+  await made.extension.drawnPicture(file, 'iso', made.cache);
+  assert.strictEqual(stopped.length, 0);
+  // Exporting the new version does stop the export of the older one.
+  await made.extension.exportedModel(file, made.cache);
+  await waiting[1];
+  assert.strictEqual(stopped.length, 1);
+  await waiting[0];
+  assert.strictEqual(stopped.length, 1, 'the older picture was drawn to the end');
+});
+
+test('without SolidCraft, a changed programPath does not remove what is kept', async (t) => {
+  const made = setUp(t);
+  made.install();
+  const file = made.design('part.sc');
+  await made.extension.drawnPicture(file, 'iso', made.cache);
+  await made.extension.exportedModel(file, made.cache);
+  const kept = made.kept();
+  made.uninstall();
+  made.vscode.settings.programPath = path.join(made.folder, 'wrong');
+  await assert.rejects(made.extension.drawnPicture(file, 'iso', made.cache), /not found/);
+  await assert.rejects(made.extension.exportedModel(file, made.cache), /not found/);
+  assert.deepStrictEqual(made.kept(), kept);
+});
+
+test('kept files that were not used for a month are removed at the start, but not without SolidCraft', async (t) => {
+  const made = setUp(t);
+  made.install();
+  const [used, unused] = [made.design('used.sc'), made.design('unused.sc')];
+  const [model, old] = [await made.extension.exportedModel(used, made.cache), await made.extension.exportedModel(unused, made.cache)];
+  const picture = path.join(made.cache, 'picture-of-an-older-version-of-the-extension.png');
+  fs.writeFileSync(picture, 'picture');
+  const age = (name, days) => {
+    const time = new Date(Date.now() - days * 24 * 3600000);
+    fs.utimesSync(name, time, time);
+  };
+  [model, old, picture].forEach((name) => age(name, 31));
+  await made.extension.exportedModel(used, made.cache);
+  assert.strictEqual(made.exports(), 2, 'the kept model is used');
+
+  made.uninstall();
+  made.activate();
+  assert.strictEqual(made.kept().length, 3);
+  made.install();
+  made.activate();
+  assert.deepStrictEqual(made.kept(), [path.basename(model)]);
+  age(model, 29);
+  made.activate();
+  assert.deepStrictEqual(made.kept(), [path.basename(model)]);
 });
 
 test('a design saved again with the same size gets a new model', async (t) => {

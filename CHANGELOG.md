@@ -13,6 +13,6 @@ First release.
 - The axis widget, the house button and the half-turn button change the view.
 - The preview loads a design again after every save, and the model keeps its position.
 - The overview shows all designs of a folder or of the workspace with their pictures. A list of folders and a search field
-  filter them.
+  filter them. The overview comes back after a restart of VS Code.
 - "Open in SolidCraft" is a button in the preview, and a choice in the right-click menu of the explorer.
 - Without SolidCraft, the preview shows the 3D model that it kept, or else the stored picture.

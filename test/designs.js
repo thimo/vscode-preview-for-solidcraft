@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 
 const made = { panels: [], watchers: [], executed: [], found: [], patterns: [] };
+made.panel = (type, title) => vscode.window.createWebviewPanel(type, title);
 const listen = (list) => (listener) => list.push(listener);
 const vscode = {
   Uri: { file: (fsPath) => ({ fsPath, scheme: 'file', toString: () => `file:${fsPath}` }) },
@@ -38,6 +39,7 @@ const vscode = {
       made.panels.push(panel);
       return Object.assign(panel, {
         reveal: () => panel.reveals++,
+        dispose: () => (panel.disposed = true),
         onDidDispose: listen(panel.closers),
         webview: {
           asWebviewUri: (uri) => `webview:${uri.fsPath}`,
@@ -255,6 +257,29 @@ test('each folder has one overview, which follows the changes in it until it is 
   assert(watcher.disposed);
   overview.show(folder);
   assert.strictEqual(made.panels.length, count + 1);
+});
+
+test('the overview comes back in the tab that VS Code kept', async () => {
+  made.found = [at('cad', 'a.sc')];
+  const overview = new DesignOverview(async () => null);
+  const back = (state) => {
+    const panel = made.panel('scPreview.designs', 'kept');
+    overview.restore(panel, state);
+    return panel;
+  };
+  const panel = back({ folder: at('cad'), chosen: null, search: 'a' });
+  assert.strictEqual(panel.webview.options.enableScripts, true);
+  assert(panel.webview.html.includes(`<h1>Designs in cad</h1>`) && panel.webview.html.includes(`data-folder="${at('cad')}"`));
+  panel.tell({ ready: true });
+  await until(() => panel.sent.length === 1);
+  assert.strictEqual(made.patterns.at(-1).base.fsPath, at('cad'));
+
+  // The same overview was opened before the user went to the kept tab.
+  const second = back({ folder: at('cad') });
+  assert.deepStrictEqual([second.disposed, panel.reveals], [true, 1]);
+  // Without a usable state, the tab shows the whole workspace.
+  assert(back(undefined).webview.html.includes('data-folder=""'));
+  assert.strictEqual(back({ folder: 3 }).disposed, true);
 });
 
 test('a picture that is ready late does not replace a newer one', async () => {

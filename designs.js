@@ -141,7 +141,7 @@ function grouped(files, tops = []) {
 
 const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-function overviewPage(webview, title) {
+function overviewPage(webview, title, folder) {
   const nonce = crypto.randomBytes(16).toString('hex');
   const script = webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, 'overview.js')));
   return `<!DOCTYPE html>
@@ -195,7 +195,7 @@ function overviewPage(webview, title) {
   .title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 </style>
 </head>
-<body>
+<body data-folder="${escapeHtml(folder)}">
 <header>
 <h1>${escapeHtml(title)}</h1>
 <div id="chooser" hidden>
@@ -211,6 +211,10 @@ function overviewPage(webview, title) {
 </body>
 </html>`;
 }
+
+const options = () => ({ enableScripts: true, localResourceRoots: [vscode.Uri.file(__dirname)] });
+
+const titleOf = (folder) => (folder ? `Designs in ${path.basename(folder)}` : 'SolidCraft Designs');
 
 class DesignOverview {
   /** `picture` resolves to the PNG that is shown for a design, or to null. */
@@ -234,10 +238,27 @@ class DesignOverview {
       this.open.get(key).reveal();
       return;
     }
-    const title = folder ? `Designs in ${path.basename(key)}` : 'SolidCraft Designs';
-    const panel = vscode.window.createWebviewPanel('scPreview.designs', title, vscode.ViewColumn.Active, {
-      enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [vscode.Uri.file(__dirname)],
-    });
+    this.fill(vscode.window.createWebviewPanel('scPreview.designs', titleOf(key), vscode.ViewColumn.Active, {
+      ...options(), retainContextWhenHidden: true,
+    }), folder);
+  }
+
+  /** Fills the tab `panel` that VS Code gives back after the window was loaded again. `state` is what overview.js kept. */
+  restore(panel, state) {
+    const key = state && typeof state.folder === 'string' ? state.folder : '';
+    if (this.open.has(key)) {
+      // VS Code only gives the tab back when the user goes to it, and the same overview can be opened before that.
+      panel.dispose();
+      this.open.get(key).reveal();
+      return;
+    }
+    panel.webview.options = options();
+    this.fill(panel, key ? vscode.Uri.file(key) : null);
+  }
+
+  /** Shows the designs in `folder`, or those of the whole workspace, in the tab `panel`. */
+  fill(panel, folder) {
+    const key = folder ? folder.fsPath : '';
     this.open.set(key, panel);
     const { webview } = panel;
     const pattern = folder ? new vscode.RelativePattern(folder, '**/*.sc') : '**/*.sc';
@@ -305,7 +326,7 @@ class DesignOverview {
       watcher.dispose();
       this.open.delete(key);
     });
-    webview.html = overviewPage(webview, title);
+    webview.html = overviewPage(webview, titleOf(key), key);
   }
 }
 

@@ -8,7 +8,9 @@
   let groups = [];
   let folders = [];
   // The place on the disk of the folder that the user chose, or null for all designs. Its path can change with the designs.
-  let chosen = null;
+  // VS Code gives back what keep() stored, after the window was loaded again.
+  const kept = vscode.getState();
+  let chosen = kept ? kept.chosen : null;
   let tiles = new Map();
 
   const element = (tag, name, text) => {
@@ -181,8 +183,12 @@
     filter();
   }
 
+  /** Stores what the tab shows, for when VS Code loads the window again. */
+  const keep = () => vscode.setState({ folder: document.body.dataset.folder, chosen, search: search.value });
+
   /** Shows the designs in the chosen folder whose name or folder has every word of the search field. */
   function filter() {
+    keep();
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
     const folder = folders.length ? current().path : '';
     const found = [];
@@ -245,6 +251,11 @@
       showPicture(data.file);
     }
   });
-  search.focus();
+  if (kept) {
+    search.value = kept.search;
+  } else {
+    keep();
+    search.focus();
+  }
   vscode.postMessage({ ready: true });
 })();

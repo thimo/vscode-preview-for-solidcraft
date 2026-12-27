@@ -28,8 +28,8 @@ It is plain JavaScript, without a build step and without dependencies.
 
 - The tab first shows the small stored picture, and then a sharp picture that `solidcraft-cli` draws. The visible bodies are
   exported as a GLB file in the meantime.
-- Pictures and models are kept in the storage folder that VS Code gives the extension. Pictures are kept per saved version, and
-  of the 3D models only the newest per design.
+- Pictures and models are kept in the storage folder that VS Code gives the extension, for the newest version of each design.
+  Files that were not used for a month are removed when the extension starts, but not when SolidCraft is not found.
 - The edge lines are worked out from the mesh, so a smooth transition between two faces has no line.
 - A change of view goes twice as fast as in SolidCraft.
 - `.vscodeignore` keeps files out of the package. The screenshot is left out too, because the Marketplace and VS Code show the

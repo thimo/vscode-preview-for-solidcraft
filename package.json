@@ -2,7 +2,7 @@
   "name": "preview-for-solidcraft",
   "displayName": "Preview for SolidCraft",
   "description": "Shows a SolidCraft design file (.sc) as a 3D model that can be turned.",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "publisher": "thimo",
   "license": "MIT",
   "author": {
@@ -31,7 +31,8 @@
   ],
   "main": "./extension.js",
   "activationEvents": [
-    "workspaceContains:**/*.sc"
+    "workspaceContains:**/*.sc",
+    "onWebviewPanel:scPreview.designs"
   ],
   "scripts": {
     "test": "node --test test/*.js",

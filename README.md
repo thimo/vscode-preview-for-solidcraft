@@ -48,7 +48,8 @@ for that program in these places, in this order:
 6. `~/.local/bin`
 
 Without SolidCraft, the preview shows the 3D model that it kept from an earlier time, as long as the design has not changed. When
-there is none, it shows the small stored picture.
+there is none, it shows the small stored picture. While SolidCraft is installed, a model that you have not opened for a
+month is removed.
 
 ## Controls
 

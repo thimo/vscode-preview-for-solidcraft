@@ -92,7 +92,9 @@ function writeSettings(settings) {
   fs.writeFileSync(inside('user', 'User', 'settings.json'), JSON.stringify({
     'workbench.startupEditor': 'none', 'workbench.colorTheme': 'Light Modern', 'window.autoDetectColorScheme': false,
     'window.menuStyle': 'custom', 'workbench.secondarySideBar.defaultVisibility': 'hidden',
-    'chat.disableAIFeatures': true, 'telemetry.telemetryLevel': 'off', 'update.mode': 'none', ...settings,
+    'chat.disableAIFeatures': true, 'telemetry.telemetryLevel': 'off', 'update.mode': 'none',
+    // The tabs belong to a git branch, for the test of the overview.
+    'scm.workingSets.enabled': true, 'scm.workingSets.default': 'empty', ...settings,
   }));
 }
 
@@ -189,7 +191,9 @@ async function main() {
     fs.copyFileSync(path.join(__dirname, '..', 'sample', 'sample.sc'), inside('designs', ...names));
   }
   fs.writeFileSync(inside('designs', '.gitignore'), 'tries/\n');
-  execFileSync('git', ['init', '-q', inside('designs')]);
+  execFileSync('git', ['init', '-q', '-b', 'main', inside('designs')]);
+  execFileSync('git', ['-C', inside('designs'), '-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false',
+    'commit', '-q', '--allow-empty', '-m', 'Start']);
   writeSettings({});
   const port = await freePort();
   execFileSync('open', ['-g', '-n', '-a', 'Visual Studio Code', '--env', `SOLIDCRAFT_SETTINGS_DIR=${inside('solidcraft')}`, '--args',
@@ -443,7 +447,7 @@ async function overview({ click, row, targets, menu, menuAt }) {
     const box = found && found.getBoundingClientRect();
     return box && box.width && [box.x + box.width / 2, box.y + box.height / 2];
   })));
-  const all = await pageWith('SolidCraft Designs');
+  let all = await pageWith('SolidCraft Designs');
   await loaded(all, 3);
   assert.deepStrictEqual(await shown(all), [['designs', 'part [v2]'], ['clips', 'left', 'right']]);
   passed('the button in a preview shows all designs with their pictures, without those that git ignores');
@@ -553,6 +557,35 @@ async function overview({ click, row, targets, menu, menuAt }) {
   fs.renameSync(inside('designs', 'more'), inside('more'));
   await until('the folder that is moved away is gone', async () => (await names()) === 'designs,clips');
   passed('a folder that is moved here or away appears and disappears');
+
+  // VS Code closes the tabs of a git branch and gives them back later, in the same way as when the window is loaded again.
+  // It closes a window that runs tests when that is loaded again, so the test cannot do that.
+  await click(await placeOf(all, 'section:last-child h2 button:last-of-type'));
+  await click(await placeOf(all, '#search'));
+  await workbench.call('Input.insertText', { text: 'left' });
+  await until('one design is left', async () => JSON.stringify(await shown(all)) === '[["clips","left"]]');
+  // VS Code stores the state of a tab a moment later.
+  await wait(1000);
+  const { errors } = all;
+  const overviewTabs = () => workbench.run(() => [...document.querySelectorAll('.tab')].filter((one) => one.textContent.includes('SolidCraft Designs')).length);
+  const git = (...args) => execFileSync('git', ['-C', inside('designs'), ...args], { stdio: 'ignore' });
+  git('switch', '-c', 'other');
+  await until('the overview is closed with the branch', async () => (await overviewTabs()) === 0);
+  all.close();
+  git('switch', 'main');
+  await until('the tab is back', async () => (await overviewTabs()) === 1);
+  all = await pageWith('SolidCraft Designs');
+  await until('the overview is back', async () => JSON.stringify(await shown(all)) === '[["clips","left"]]');
+  assert.deepStrictEqual([await texts('#folder'), await all.run(() => document.getElementById('search').value)], [['clips3'], 'left']);
+  assert.deepStrictEqual(errors, []);
+  await all.run(() => {
+    const search = document.getElementById('search');
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+  });
+  await chooseAll();
+  await loaded(all, 4);
+  passed('the overview comes back with the git branch, with the chosen folder and the search text');
 
   await click(await placeOf(all, 'section:last-child .tile'));
   await until('the preview of the tile opens', () => workbench.run(() =>

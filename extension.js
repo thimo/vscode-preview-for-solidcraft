@@ -222,40 +222,59 @@ const sha1 = (text) => crypto.createHash('sha1').update(text).digest('hex');
 /** The name of the kept picture of `file` from `view`, for the version of the file on disk now. */
 function keptName(file, view, cacheDir) {
   const stat = fs.statSync(file);
-  return path.join(cacheDir, sha1(`${file}|${stat.mtimeMs}|${stat.size}|${view}|${WIDTH}${programKey()}`) + '.png');
+  return path.join(cacheDir, `picture-${sha1(file)}-` + sha1(`${stat.mtimeMs}|${stat.size}|${view}|${WIDTH}${programKey()}`) + '.png');
 }
 
 /** An export that takes longer than this is stopped. */
 const MODEL_MINUTES = 20;
 
-/** The first part of the name of every kept 3D model of `file`. */
-const modelPrefix = (file) => `model-${sha1(file)}-`;
-
 /** The name of the kept 3D model of `file`, for the version of the file on disk now. */
 function modelName(file, cacheDir) {
   const stat = fs.statSync(file);
-  return path.join(cacheDir, modelPrefix(file) + sha1(`${stat.mtimeMs}|${stat.size}${programKey()}`) + '.glb');
+  return path.join(cacheDir, `model-${sha1(file)}-` + sha1(`${stat.mtimeMs}|${stat.size}${programKey()}`) + '.glb');
 }
 
 /** Removes the 3D models of older versions of `file`, and stops SolidCraft where it is still making one. */
 function dropOldModels(file, cacheDir) {
   const keep = modelName(file, cacheDir);
-  const old = (name) => path.basename(name).startsWith(modelPrefix(file)) && name !== keep;
+  const old = (name) => path.basename(name).startsWith(`model-${sha1(file)}-`) && name !== keep;
   for (const [out, job] of making) {
     if (old(out)) {
       making.delete(out);
       stop(job.child);
     }
   }
+  removeKept(cacheDir, old);
+}
+
+/** Removes the pictures of older versions of `file`. One that is still being drawn goes on, because a tab can wait for it. */
+function dropOldPictures(file, cacheDir) {
+  const keep = VIEWS.map((view) => keptName(file, view, cacheDir));
+  removeKept(cacheDir, (name) => path.basename(name).startsWith(`picture-${sha1(file)}-`) && !keep.includes(name));
+}
+
+/** Removes the kept files for which `unwanted` is true. */
+function removeKept(cacheDir, unwanted) {
   try {
-    for (const name of fs.readdirSync(cacheDir).map((entry) => path.join(cacheDir, entry)).filter(old)) {
-      // A file with a temporary name can belong to an export that is still running, here or in another window.
-      if (!name.endsWith('.part.glb') || Date.now() - fs.statSync(name).mtimeMs > MODEL_MINUTES * 60000) {
+    for (const name of fs.readdirSync(cacheDir).map((entry) => path.join(cacheDir, entry)).filter(unwanted)) {
+      // A file with a temporary name can belong to a program that is still running, here or in another window.
+      if (!/\.part\.\w+$/.test(name) || Date.now() - fs.statSync(name).mtimeMs > MODEL_MINUTES * 60000) {
         fs.rmSync(name, { force: true });
       }
     }
   } catch (_) {
-    // A model that cannot be removed only takes up space.
+    // A file that cannot be removed only takes up space.
+  }
+}
+
+/** A kept file that was not used for this long is removed. */
+const KEEP_DAYS = 30;
+
+/** Removes the files that were not used for a long time, such as those of designs that were deleted or moved. */
+function dropUnused(cacheDir) {
+  // Without SolidCraft, a removed file cannot be made again.
+  if (findCli()) {
+    removeKept(cacheDir, (name) => Date.now() - fs.statSync(name).mtimeMs > KEEP_DAYS * 24 * 3600000);
   }
 }
 
@@ -283,6 +302,12 @@ function forget(file, cacheDir) {
  */
 function make(out, args, minutes, what, script) {
   if (fs.existsSync(out)) {
+    try {
+      // The time of the file tells when it was last used, for dropUnused().
+      fs.utimesSync(out, new Date(), new Date());
+    } catch (_) {
+      // The file can still be shown.
+    }
     return Promise.resolve();
   }
   if (making.has(out)) {
@@ -343,6 +368,10 @@ function make(out, args, minutes, what, script) {
 /** Draws `file` from `view`. Resolves to the PNG, kept per saved version. */
 async function drawnPicture(file, view, cacheDir) {
   const out = keptName(file, view, cacheDir);
+  // Without SolidCraft, a removed picture cannot be made again.
+  if (findCli()) {
+    dropOldPictures(file, cacheDir);
+  }
   await make(out, (part) => ['snapshot', file, '--out', part, '--width', String(WIDTH), '--height', String(HEIGHT),
     '--view', view, '--no-grid', '--no-axes', '--transparent', '--quality', 'fine'], 2, 'draw the picture');
   return fs.readFileSync(out);
@@ -365,7 +394,9 @@ function overviewPicture(cacheDir) {
 /** Exports the visible bodies of `file` as a 3D model. Resolves to the name of the GLB file, of which only the newest is kept. */
 async function exportedModel(file, cacheDir) {
   const out = modelName(file, cacheDir);
-  dropOldModels(file, cacheDir);
+  if (findCli()) {
+    dropOldModels(file, cacheDir);
+  }
   await make(out, () => ['run', '-', '--in', file, '--quiet', '--allow-errors'], MODEL_MINUTES, 'export the 3D model',
     (part) => [{ command: 'file.export', params: { path: part, visible_only: true } }]);
   return out;
@@ -542,6 +573,7 @@ function activate(context) {
   const cacheDir = path.join(context.globalStorageUri.fsPath, 'pictures');
   const provider = new ScPreviewProvider(cacheDir);
   const overview = new DesignOverview(overviewPicture(cacheDir));
+  dropUnused(cacheDir);
   const file = settingsFile();
   const watcher = vscode.workspace.createFileSystemWatcher(
     new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file))
@@ -579,6 +611,10 @@ function activate(context) {
       } else {
         overview.show(vscode.workspace.getWorkspaceFolder(uri) ? null : vscode.Uri.file(path.dirname(uri.fsPath)));
       }
+    }),
+    // VS Code gives the tab of an overview back after the window was loaded again.
+    vscode.window.registerWebviewPanelSerializer('scPreview.designs', {
+      deserializeWebviewPanel: async (panel, state) => overview.restore(panel, state),
     }),
     vscode.window.registerCustomEditorProvider('scPreview.viewer', provider, {
       supportsMultipleEditorsPerDocument: true,

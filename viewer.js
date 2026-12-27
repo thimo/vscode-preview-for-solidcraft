@@ -16,25 +16,8 @@
     iso: [45 * RAD, ISO_PITCH], front: [0, 0], back: [180 * RAD, 0], left: [-90 * RAD, 0], right: [90 * RAD, 0],
     top: [0, 90 * RAD], bottom: [0, -90 * RAD],
   };
-  // The controls, the same as SolidCraft's with its Fusion mouse mapping and free orbit on. SolidCraft selects with the
-  // left button. There is nothing to select here, so that button turns the model as well. The first line that fits is
-  // used. `ctrl` is also the Command key.
-  const CONTROLS = {
-    drag: [
-      { button: 0, keys: [], does: 'turn' },
-      { button: 1, keys: ['shift', 'ctrl'], does: 'zoom' },
-      { button: 1, keys: ['shift'], does: 'turn' },
-      { button: 1, keys: [], does: 'move' },
-      { button: 2, keys: [], does: 'turn' },
-    ],
-    freeTurn: true,
-    twoFingers: 'move',
-    twoFingersShift: 'turn',
-    wheelZoomSpeed: 1,
-    animate: true,
-    animateSpeed: 2, // Twice the normal speed of SolidCraft.
-    middleDoubleClick: 'iso',
-  };
+  // The controls. The extension sends those that follow from the settings, and controls.js explains them.
+  let controls = ScControls.resolve();
   // Two triangles that meet at more than this angle get an edge line.
   const EDGE_COS = Math.cos(15 * RAD);
 
@@ -491,15 +474,16 @@
     before = now;
     if (gliding) {
       gliding.start = gliding.start || now;
-      const passed = ((now - gliding.start) / 1000) * CONTROLS.animateSpeed;
+      const passed = ((now - gliding.start) / 1000) * controls.animateSpeed;
       camera = gliding.at(passed);
       gliding = passed < gliding.seconds ? gliding : null;
     }
     if (wheelLeft) {
       // Nine tenths of the zoom is done after a tenth of a second.
-      const part = Math.abs(wheelLeft) < 1 ? wheelLeft : wheelLeft * (1 - 0.1 ** (seconds / 0.1));
+      const all = !controls.smoothWheel || Math.abs(wheelLeft) < 1;
+      const part = all ? wheelLeft : wheelLeft * (1 - 0.1 ** (seconds / 0.1));
       wheelLeft -= part;
-      zoomBy(Math.exp(part * 0.0015 * CONTROLS.wheelZoomSpeed), wheelAt);
+      zoomBy(wheelFactor(part), wheelAt);
     }
     draw();
     axes.draw(camera);
@@ -520,7 +504,7 @@
   /** Brings the camera to `to`, in a quarter of a second, or longer for a large turn. */
   function glideTo(to) {
     wheelLeft = 0;
-    if (CONTROLS.animate && parts) {
+    if (controls.animate && parts) {
       gliding = ScCamera.glide(camera, to);
     } else {
       camera = to;
@@ -629,6 +613,15 @@
     redraw();
   }
 
+  /** 1, or -1 when the user zooms in the other direction. */
+  const zoomSign = () => (controls.reverseZoom ? -1 : 1);
+
+  /** How many times as large the model gets when the wheel turns `points` forward. */
+  const wheelFactor = (points) => Math.exp(points * 0.0015 * controls.wheelZoomSpeed * zoomSign());
+
+  /** The place that stays where it is while the wheel or the trackpad zooms. */
+  const zoomPlace = (event) => (controls.zoomToPointer ? place(event) : [0, 0]);
+
   /** How far towards the viewer the surface in the middle of the tab lies from the target, or null without one. */
   function depthInMiddle() {
     const { r, u, b, target } = camera;
@@ -681,17 +674,23 @@
     }
     pivot = pivot || choosePivot();
     fitted = false;
-    const d = ScCamera.dragged(loose || camera, dx, dy, CONTROLS.freeTurn);
+    const d = ScCamera.dragged(loose || camera, dx, dy, controls.freeTurn);
     camera = ScCamera.around(camera, snap ? ScCamera.snapped(d, loose && camera) : d, pivot);
     loose = snap ? d : null;
     redraw();
   }
 
-  /** What a drag with this button does while the keys of `event` are held. */
-  function dragDoes(button, event, shift = event.shiftKey) {
-    const held = { shift, ctrl: event.ctrlKey || event.metaKey, alt: event.altKey };
-    const line = CONTROLS.drag.find((one) => one.button === button && one.keys.every((key) => held[key]));
-    return line && line.does;
+  /** Brings a tilted model upright when it can only turn around the vertical axis. */
+  function standUp() {
+    const now = gliding ? gliding.to : camera;
+    if (parts && !controls.freeTurn && !ScCamera.isLevel(now)) {
+      endGlide();
+      const d = ScCamera.dragged(camera, 0, 0, false);
+      glideTo(ScCamera.around(camera, d, choosePivot()));
+      pivot = null;
+      loose = null;
+      fitted = false;
+    }
   }
 
   let middleClick = null; // The last click with the middle button.
@@ -700,16 +699,17 @@
   // Without this, Windows starts its own scrolling on a press of the middle button.
   canvas.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
   canvas.addEventListener('pointerdown', (event) => {
-    const does = dragDoes(event.button, event);
-    if (!does) {
+    const line = ScControls.dragLine(controls.drag, event.button, event);
+    // The middle button is always followed, because a double-click with it can change the view.
+    if (!line && event.button !== 1) {
       return;
     }
-    dragging = { x: event.clientX, y: event.clientY, button: event.button, does, far: 0 };
+    dragging = { x: event.clientX, y: event.clientY, button: event.button, line, far: 0 };
     pivot = null;
     loose = null;
     wheelLeft = 0;
     canvas.setPointerCapture(event.pointerId);
-    canvas.classList.add('held');
+    canvas.classList.toggle('held', !!line);
   });
   canvas.addEventListener('pointermove', (event) => {
     if (!dragging) {
@@ -722,13 +722,18 @@
     dragging.x = event.clientX;
     dragging.y = event.clientY;
     dragging.far += Math.hypot(dx, dy);
-    if (dragging.does === 'move') {
+    const { line } = dragging;
+    if (!line) {
+      return;
+    }
+    if (line.does === 'move') {
       move(dx, dy);
-    } else if (dragging.does === 'zoom') {
-      zoomBy(Math.exp(-dy * 0.01), [0, 0]);
+    } else if (line.does === 'zoom') {
+      const far = (line.sideways ? dx : -dy) * (controls.reverseDragZoom ? -1 : 1);
+      zoomBy(Math.exp(far * 0.01 * zoomSign()), [0, 0]);
     } else {
       // Shift snaps, unless Shift is what makes this button turn the model.
-      turn(dx, dy, event.shiftKey && dragDoes(dragging.button, event, false) === 'turn');
+      turn(dx, dy, event.shiftKey && !line.keys.includes('shift'));
     }
   });
   const letGo = (event) => {
@@ -737,7 +742,12 @@
       middleClick = { x: event.clientX, y: event.clientY, time: event.timeStamp };
       if (last && event.timeStamp - last.time < 300 && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 6) {
         middleClick = null;
-        showView(CONTROLS.middleDoubleClick);
+        if (controls.middleDoubleClick === 'home') {
+          showView('iso');
+        } else if (controls.middleDoubleClick === 'fit') {
+          const { r, u, b } = gliding ? gliding.to : camera;
+          look({ r, u, b });
+        }
       }
     }
     dragging = null;
@@ -749,11 +759,15 @@
   canvas.addEventListener('pointercancel', letGo);
 
   /** Two fingers over the trackpad. The movement goes on for a while after the fingers are lifted. */
-  function slide(event) {
-    const does = event.shiftKey ? CONTROLS.twoFingersShift : CONTROLS.twoFingers;
+  function slide(event, lines) {
+    const does = event.shiftKey ? controls.twoFingersShift : controls.twoFingers;
+    const [dx, dy] = [-event.deltaX * lines, -event.deltaY * lines];
     if (!fingers || event.timeStamp - fingers.time > 100) {
       fingers = { does, shift: event.shiftKey, over: false };
       pivot = null;
+    } else if (fingers.zoomKey) {
+      // When the zoom key is released, what is left of the scroll must not move the model.
+      fingers.over = true;
     } else if (fingers.does !== does) {
       // When Shift is released, what is left of a turn must not move the model.
       fingers.over = fingers.shift && !event.shiftKey;
@@ -766,35 +780,63 @@
     }
     if (does === 'turn') {
       loose = null;
-      turn(-event.deltaX, -event.deltaY, false);
+      const sign = controls.reverseTwoFingerTurn ? -1 : 1;
+      turn(dx * sign, dy * sign, false);
     } else if (does === 'move') {
-      move(-event.deltaX, -event.deltaY);
+      move(controls.reverseMoveX ? -dx : dx, controls.reverseMoveY ? -dy : dy);
     } else {
-      zoomBy(Math.exp(-event.deltaY * 0.0015 * CONTROLS.wheelZoomSpeed), place(event));
+      zoomBy(wheelFactor(dy), zoomPlace(event));
     }
   }
 
-  canvas.addEventListener('wheel', (event) => {
-    event.preventDefault();
-    if (event.ctrlKey || event.metaKey) {
-      // A pinch arrives as a scroll with Ctrl.
-      zoomBy(Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.005)), place(event));
-      return;
+  /** Whether two fingers made this scroll, and not a mouse wheel. */
+  function byTrackpad(event) {
+    if (controls.scrolling !== 'automatic') {
+      return controls.scrolling === 'trackpad';
     }
     // Two fingers on a Mac trackpad scroll in pixels, which Chromium reports as three times as much in wheelDelta.
-    if (event.deltaMode === 0 && Math.abs(event.wheelDeltaY + 3 * event.deltaY) < 1
-      && Math.abs(event.wheelDeltaX + 3 * event.deltaX) < 1) {
-      slide(event);
+    return event.deltaMode === 0 && Math.abs(event.wheelDeltaY + 3 * event.deltaY) < 1
+      && Math.abs(event.wheelDeltaX + 3 * event.deltaX) < 1;
+  }
+
+  // A pinch arrives as a scroll with Ctrl. Only the keyboard tells whether the key is really held.
+  const MAC = navigator.platform.startsWith('Mac');
+  let ctrlDown = false;
+  for (const type of ['keydown', 'keyup']) {
+    window.addEventListener(type, (event) => {
+      ctrlDown = event.ctrlKey;
+    });
+  }
+  window.addEventListener('blur', () => {
+    ctrlDown = false;
+  });
+
+  canvas.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    const lines = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+    const { shiftKey, ctrlKey, metaKey, altKey } = event;
+    const only = (key) => key && [shiftKey, ctrlKey, metaKey, altKey].filter(Boolean).length === 1;
+    const ctrl = only(ctrlKey) && ctrlDown;
+    if ({ alt: only(altKey), ctrl, cmd: MAC ? only(metaKey) : ctrl }[controls.scrollZoomKey]) {
+      fingers = { zoomKey: true, time: event.timeStamp };
+      zoomBy(wheelFactor(-event.deltaY * lines), zoomPlace(event));
       return;
     }
-    const lines = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+    if (ctrlKey || metaKey) {
+      zoomBy(Math.exp(-event.deltaY * (ctrlKey ? 0.01 : 0.005) * zoomSign()), zoomPlace(event));
+      return;
+    }
+    if (byTrackpad(event)) {
+      slide(event, lines);
+      return;
+    }
     if (event.deltaX) {
       // A mouse wheel moves the model the other way than two fingers do, as in SolidCraft.
-      move(event.deltaX * lines, 0);
+      move(event.deltaX * lines * (controls.reverseMoveX ? -1 : 1), 0);
     }
     if (event.deltaY) {
       wheelLeft -= event.deltaY * lines;
-      wheelAt = place(event);
+      wheelAt = zoomPlace(event);
       redraw();
     }
   }, { passive: false });
@@ -886,6 +928,10 @@
   }
 
   window.addEventListener('message', ({ data }) => {
+    if (data.controls) {
+      controls = data.controls;
+      standUp();
+    }
     if (data.picture) {
       showPicture(data.picture);
     }

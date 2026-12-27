@@ -7,14 +7,51 @@ const os = require('os');
 const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const { readEntry } = require('./sczip');
+const ScControls = require('./controls');
 
 const WINDOWS = process.platform === 'win32';
+const SECTION = 'previewForSolidcraft';
+
+/** The file in which SolidCraft keeps its settings. It is only read. The folders are those of eframe's storage_dir(). */
+function settingsFile() {
+  const { SOLIDCRAFT_SETTINGS_DIR, APPDATA, XDG_DATA_HOME } = process.env;
+  const home = os.homedir();
+  let folder;
+  if (SOLIDCRAFT_SETTINGS_DIR) {
+    folder = SOLIDCRAFT_SETTINGS_DIR;
+  } else if (WINDOWS) {
+    folder = path.join(APPDATA || path.join(home, 'AppData', 'Roaming'), 'SolidCraft', 'data');
+  } else if (process.platform === 'darwin') {
+    folder = path.join(home, 'Library', 'Application Support', 'SolidCraft');
+  } else {
+    const data = XDG_DATA_HOME && path.isAbsolute(XDG_DATA_HOME) ? XDG_DATA_HOME : path.join(home, '.local', 'share');
+    folder = path.join(data, 'solidcraft');
+  }
+  return path.join(folder, 'app.ron');
+}
+
+/** The text of SolidCraft's settings: empty without the file, and null when the file cannot be read now. */
+function settingsText() {
+  try {
+    return fs.readFileSync(settingsFile(), 'utf8');
+  } catch (err) {
+    return err.code === 'ENOENT' ? '' : null;
+  }
+}
+
+/** The controls that follow from the text of SolidCraft's settings and the settings of VS Code. */
+function controlsFrom(text) {
+  const settings = vscode.workspace.getConfiguration(SECTION);
+  const names = ['controls', 'orbit', 'scrolling', 'zoomSpeed', 'reverseZoom', 'zoomTo', 'animation'];
+  return ScControls.resolve(ScControls.readPrefs(text), Object.fromEntries(names.map((name) => [name, settings.get(name)])));
+}
 
 /** The path of SolidCraft's command line program, or null when it is not found. */
 function findCli() {
   const name = WINDOWS ? 'solidcraft-cli.exe' : 'solidcraft-cli';
   const { ProgramFiles, LOCALAPPDATA } = process.env;
   const places = [
+    vscode.workspace.getConfiguration(SECTION).get('programPath'),
     process.env.SOLIDCRAFT_CLI,
     '/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli',
     // The two folders of the Windows installer: for all users, and for one user.
@@ -24,7 +61,21 @@ function findCli() {
     // The Linux AppImage puts the program here, and this folder is not always in PATH.
     path.join(os.homedir(), '.local', 'bin', name),
   ];
-  return places.find((place) => place && fs.existsSync(place)) || null;
+  return places.find((place) => place && isFile(place)) || null;
+}
+
+function isFile(place) {
+  try {
+    return fs.statSync(place).isFile();
+  } catch (_) {
+    return false;
+  }
+}
+
+/** A part of the name of kept files, so that another program in the settings makes its own. */
+function programKey() {
+  const chosen = vscode.workspace.getConfiguration(SECTION).get('programPath');
+  return chosen ? `|${chosen}` : '';
 }
 
 /** The SolidCraft app in the same folder as the command line program, or null. On a Mac this is the app bundle. */
@@ -82,7 +133,7 @@ const escapeHtml = (text) =>
 
 function page(webview, title) {
   const nonce = crypto.randomBytes(16).toString('hex');
-  const scripts = ['camera.js', 'axes.js', 'viewer.js'].map((name) => {
+  const scripts = ['camera.js', 'axes.js', 'controls.js', 'viewer.js'].map((name) => {
     const address = webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, name)));
     return `<script nonce="${nonce}" src="${address}"></script>`;
   }).join('\n');
@@ -167,7 +218,7 @@ const sha1 = (text) => crypto.createHash('sha1').update(text).digest('hex');
 /** The name of the kept picture of `file` from `view`, for the version of the file on disk now. */
 function keptName(file, view, cacheDir) {
   const stat = fs.statSync(file);
-  return path.join(cacheDir, sha1(`${file}|${stat.mtimeMs}|${stat.size}|${view}|${WIDTH}`) + '.png');
+  return path.join(cacheDir, sha1(`${file}|${stat.mtimeMs}|${stat.size}|${view}|${WIDTH}${programKey()}`) + '.png');
 }
 
 /** An export that takes longer than this is stopped. */
@@ -179,7 +230,7 @@ const modelPrefix = (file) => `model-${sha1(file)}-`;
 /** The name of the kept 3D model of `file`, for the version of the file on disk now. */
 function modelName(file, cacheDir) {
   const stat = fs.statSync(file);
-  return path.join(cacheDir, modelPrefix(file) + sha1(`${stat.mtimeMs}|${stat.size}`) + '.glb');
+  return path.join(cacheDir, modelPrefix(file) + sha1(`${stat.mtimeMs}|${stat.size}${programKey()}`) + '.glb');
 }
 
 /** Removes the 3D models of older versions of `file`, and stops SolidCraft where it is still making one. */
@@ -309,13 +360,39 @@ async function drawOtherViews(file, first, cacheDir) {
 class ScPreviewProvider {
   constructor(cacheDir) {
     this.cacheDir = cacheDir;
-    // The open previews, each with the function that draws its picture again.
+    // The open previews, each with the functions that load its design: `show` uses what is kept, `again` makes it anew.
     this.open = new Map();
+    this.controls = controlsFrom(settingsText() || '');
+  }
+
+  /** Sends the controls to the open previews when the settings have changed them. */
+  updateControls(tries = 5) {
+    clearTimeout(this.retry);
+    const text = settingsText();
+    if (text === null && tries) {
+      // Windows refuses to read the file for a moment while SolidCraft replaces it.
+      this.retry = setTimeout(() => this.updateControls(tries - 1), 200);
+      return;
+    }
+    const controls = controlsFrom(text || '');
+    if (JSON.stringify(controls) !== JSON.stringify(this.controls)) {
+      this.controls = controls;
+      for (const panel of this.open.keys()) {
+        panel.webview.postMessage({ controls });
+      }
+    }
+  }
+
+  /** Loads the designs of the open previews with the program that is set now. */
+  showAll() {
+    for (const { show } of this.open.values()) {
+      show();
+    }
   }
 
   /** Draws the picture of the preview that has the focus again. */
   refreshActive() {
-    for (const [panel, again] of this.open) {
+    for (const [panel, { again }] of this.open) {
       if (panel.active) {
         again();
       }
@@ -382,9 +459,10 @@ class ScPreviewProvider {
       forget(file, this.cacheDir);
       show();
     };
-    this.open.set(panel, again);
+    this.open.set(panel, { show, again });
     webview.onDidReceiveMessage((message) => {
       if (message.ready) {
+        send({ controls: this.controls });
         show();
       } else if (VIEWS.includes(message.view)) {
         view = message.view;
@@ -418,7 +496,24 @@ class ScPreviewProvider {
 function activate(context) {
   const cacheDir = path.join(context.globalStorageUri.fsPath, 'pictures');
   const provider = new ScPreviewProvider(cacheDir);
+  const file = settingsFile();
+  const watcher = vscode.workspace.createFileSystemWatcher(
+    new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file))
+  );
+  const update = () => provider.updateControls();
+  watcher.onDidChange(update);
+  watcher.onDidCreate(update);
+  watcher.onDidDelete(update);
   context.subscriptions.push(
+    watcher,
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration(SECTION)) {
+        update();
+      }
+      if (event.affectsConfiguration(`${SECTION}.programPath`)) {
+        provider.showAll();
+      }
+    }),
     vscode.commands.registerCommand('scPreview.refresh', () => provider.refreshActive()),
     vscode.window.registerCustomEditorProvider('scPreview.viewer', provider, {
       supportsMultipleEditorsPerDocument: true,

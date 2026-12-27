@@ -2,9 +2,9 @@
   "name": "preview-for-solidcraft",
   "displayName": "Preview for SolidCraft",
   "description": "Shows a SolidCraft design file (.sc) as a 3D model that can be turned.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "local",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.82.0"
   },
@@ -26,6 +26,117 @@
         "priority": "default"
       }
     ],
+    "configuration": {
+      "title": "Preview for SolidCraft",
+      "properties": {
+        "previewForSolidcraft.controls": {
+          "order": 1,
+          "type": "string",
+          "default": "follow",
+          "description": "Choose what each mouse button does in the preview.",
+          "enum": [
+            "follow",
+            "fusion",
+            "right-drag-orbit",
+            "solidworks",
+            "creo",
+            "inventor",
+            "alias",
+            "maya",
+            "blender",
+            "tinkercad",
+            "openscad",
+            "freecad-gesture",
+            "hfss"
+          ],
+          "enumItemLabels": [
+            "Follow SolidCraft",
+            "Fusion",
+            "Onshape",
+            "SolidWorks",
+            "Creo",
+            "Inventor",
+            "Alias",
+            "Maya",
+            "Blender",
+            "Tinkercad",
+            "OpenSCAD",
+            "FreeCAD Gesture",
+            "HFSS"
+          ],
+          "enumDescriptions": [
+            "Use the mouse mapping that is set in SolidCraft.",
+            "Move with the middle button, turn with the right button or Shift and the middle button.",
+            "Turn with the right button, move with the middle button or Ctrl and the right button.",
+            "Turn with the middle button, move with Ctrl and the middle button, zoom with Shift and the middle button.",
+            "Turn with the middle button, move with Shift and the middle button, zoom with Ctrl and the middle button.",
+            "Move with the middle button, turn with the right button or Shift and the middle button, zoom with Ctrl and the middle button.",
+            "Hold Shift and Alt to turn with the left button, move with the middle button and zoom with the right button.",
+            "Hold Alt to turn with the left button, move with the middle button and zoom with the right button.",
+            "Turn with the middle button, move with Shift and the middle button, zoom with Ctrl and the middle button; two fingers turn.",
+            "Turn with the right button, move with the middle button or Shift and the right button.",
+            "Turn with the left button, move with the right or middle button, zoom with Shift and one of those.",
+            "Turn with the left button, move with the right button, zoom with two fingers.",
+            "Turn with the left button, move with Alt and the left button, zoom with Shift, Alt and the left button."
+          ]
+        },
+        "previewForSolidcraft.orbit": {
+          "order": 2,
+          "type": "string",
+          "default": "follow",
+          "description": "Choose whether the model can turn over the top.",
+          "enum": ["follow", "free", "fixed"],
+          "enumItemLabels": ["Follow SolidCraft", "Free", "Fixed vertical axis"]
+        },
+        "previewForSolidcraft.scrolling": {
+          "order": 3,
+          "type": "string",
+          "default": "automatic",
+          "description": "Choose whether scrolling works as a mouse wheel or as two fingers on a trackpad.",
+          "enum": ["automatic", "wheel", "trackpad"],
+          "enumItemLabels": ["Automatic", "Mouse wheel", "Trackpad"]
+        },
+        "previewForSolidcraft.zoomSpeed": {
+          "order": 4,
+          "type": ["number", "null"],
+          "default": null,
+          "minimum": 0.25,
+          "maximum": 4,
+          "description": "Set how fast the mouse wheel zooms, from 0.25 to 4, or leave this empty to follow SolidCraft."
+        },
+        "previewForSolidcraft.reverseZoom": {
+          "order": 5,
+          "type": "string",
+          "default": "follow",
+          "description": "Reverse the direction of zooming.",
+          "enum": ["follow", "on", "off"],
+          "enumItemLabels": ["Follow SolidCraft", "On", "Off"]
+        },
+        "previewForSolidcraft.zoomTo": {
+          "order": 6,
+          "type": "string",
+          "default": "follow",
+          "description": "Choose the point that stays in place while you zoom.",
+          "enum": ["follow", "pointer", "middle"],
+          "enumItemLabels": ["Follow SolidCraft", "Pointer", "Middle of the tab"]
+        },
+        "previewForSolidcraft.animation": {
+          "order": 7,
+          "type": "string",
+          "default": "follow",
+          "description": "Animate a change of view.",
+          "enum": ["follow", "on", "off"],
+          "enumItemLabels": ["Follow SolidCraft", "On", "Off"]
+        },
+        "previewForSolidcraft.programPath": {
+          "order": 8,
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Enter the path of solidcraft-cli, or leave this empty to search for it."
+        }
+      }
+    },
     "commands": [
       {
         "command": "scPreview.refresh",

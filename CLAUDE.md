@@ -9,7 +9,8 @@
 
 ## Testing
 
-- Run `node test/camera.js` after a change to `camera.js`.
+- Run `node test/camera.js` after a change to `camera.js`, and `node test/controls.js` after a change to `controls.js` or to
+  the settings in `package.json`.
 - Test in a real VS Code window. A separate web page does not have the styles that VS Code adds to a tab, and it missed a
   fault for that reason. Do not start a web server for a test.
 - Start a separate window with its own settings in the background:

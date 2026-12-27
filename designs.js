@@ -70,19 +70,21 @@ async function withoutIgnored(files, folder) {
 }
 
 /**
- * The folders and the groups of the designs `files`, for the overview. A path starts at the folder that all designs share.
+ * The folders and the groups of the designs `files`, for the overview. A path starts at the folder that `tops`, the folders of the
+ * workspace, share. Without them it starts at the folder that all designs share.
  * `folders` is the tree of the folders with more than one design, each with its number of designs, its level and its place on
  * the disk.
  * `groups` are the designs per heading. A folder has headings for the folders in it when those have folders themselves,
- * and the shared folder always has. Otherwise its designs are together, because a heading for a few designs is too much.
+ * and a folder with all designs always has. Otherwise its designs are together, because a heading for a few designs is too much.
  */
-function grouped(files) {
+function grouped(files, tops = []) {
   if (!files.length) {
     return { folders: [], groups: [] };
   }
   const places = files.map((file) => path.dirname(file).split(path.sep));
   let depth = 0;
-  while (places.every((parts) => depth < parts.length && parts[depth] === places[0][depth])) {
+  const shared = [...places, ...tops.map((top) => top.split(path.sep))];
+  while (shared.every((parts) => depth < parts.length && parts[depth] === places[0][depth])) {
     depth++;
   }
   const make = (name, parent) => ({
@@ -127,7 +129,7 @@ function grouped(files) {
   });
   const walk = (folder, level, apart) => {
     folders.push({ place: folder.place, path: folder.path, name: folder.name, level, count: all(folder).length });
-    const split = apart && (folder === root || folder.below.some((one) => one.below.length));
+    const split = apart && (all(folder).length === files.length || folder.below.some((one) => one.below.length));
     if (apart) {
       add(folder, split ? folder.designs : all(folder));
     }
@@ -252,7 +254,8 @@ class DesignOverview {
       const files = await withoutIgnored(found, key);
       if (mine === turn && !closed) {
         shown = new Set(files);
-        webview.postMessage(grouped(files));
+        const tops = (vscode.workspace.workspaceFolders || []).filter(({ uri }) => uri.scheme === 'file').map(({ uri }) => uri.fsPath);
+        webview.postMessage(grouped(files, folder ? [key] : tops));
       }
     };
     webview.onDidReceiveMessage(async (message) => {

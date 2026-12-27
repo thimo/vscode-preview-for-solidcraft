@@ -126,14 +126,21 @@
     }));
   }
 
-  /** The path of a group, in which each folder can be chosen, and its number of designs. */
+  /**
+   * The path of a group, in which each folder can be chosen, and its number of designs. The first folder is left out, because
+   * all designs are in it.
+   */
   function heading(place, count) {
     const names = place.split('/');
+    const first = names.length > 1 ? 1 : 0;
     return [...names.flatMap((name, i) => {
+      if (i < first) {
+        return [];
+      }
       const button = element('button', '', name);
       button.title = `Show the designs in ${name}`;
       button.addEventListener('click', () => choose(folders.find((one) => one.path === names.slice(0, i + 1).join('/'))));
-      return i ? ['/', button] : [button];
+      return i > first ? ['/', button] : [button];
     }), element('span', 'number', String(count))];
   }
 

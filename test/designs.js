@@ -119,6 +119,18 @@ test('the tree has the folders with more than one design, and only a folder with
   assert.strictEqual(grouped(files).groups[2].designs[2].path, 'work/tools/one/deep');
 });
 
+test('the tree starts at the folder of the workspace, also when all designs are deeper', () => {
+  const files = [at('cad', 'projects', 'home', 'a.sc'), at('cad', 'projects', 'home', 'b.sc'), at('cad', 'projects', 'c.sc')];
+  const tree = (...args) => grouped(...args).folders.map((one) => [one.path, one.count]);
+  assert.deepStrictEqual(tree(files, [at('cad')]), [['cad', 3], ['cad/projects', 3], ['cad/projects/home', 2]]);
+  assert.deepStrictEqual(grouped(files, [at('cad')]).groups.map((one) => one.path), ['cad/projects', 'cad/projects/home']);
+  // Another design outside `projects` does not change the folder itself.
+  assert.deepStrictEqual(tree([...files, at('cad', 'd.sc')], [at('cad')]), [['cad', 4], ['cad/projects', 3], ['cad/projects/home', 2]]);
+  assert.strictEqual(grouped(files, [at('cad')]).folders[1].place, at('cad', 'projects'));
+  // Two folders in one workspace share the folder above them.
+  assert.deepStrictEqual(tree(files, [at('cad', 'projects'), at('cad', 'other')])[0], ['cad', 3]);
+});
+
 test('one design, designs in one folder and no designs give one group or none', () => {
   assert.deepStrictEqual(outline([at('cad', 'part.sc')]), [['cad', 'part']]);
   assert.deepStrictEqual(outline([at('cad', 'b.sc'), at('cad', 'a.sc')]), [['cad', 'a', 'b']]);
@@ -163,6 +175,8 @@ test('designs that git ignores are left out, unless the user chose their folder'
 test('the overview lists the designs, gives their pictures and opens them', async () => {
   const file = at('nowhere', 'part.sc');
   made.found = [file];
+  // A folder that is not on this computer has no part in the tree.
+  vscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file(at('nowhere')) }, { uri: { scheme: 'vscode-vfs', fsPath: at('owner', 'repo') } }];
   const asked = [];
   const overview = new DesignOverview(async (one) => {
     asked.push(one);
@@ -174,7 +188,9 @@ test('the overview lists the designs, gives their pictures and opens them', asyn
   panel.tell({ ready: true });
   await until(() => panel.sent.length === 1);
   assert.strictEqual(made.patterns.at(-1), '**/*.sc');
-  assert.deepStrictEqual(panel.sent.pop().groups[0].designs, [{ file, title: 'part', path: 'nowhere', folder: '' }]);
+  const { folders, groups } = panel.sent.pop();
+  assert.deepStrictEqual(groups[0].designs, [{ file, title: 'part', path: 'nowhere', folder: '' }]);
+  assert.deepStrictEqual(folders.map((one) => one.place), [at('nowhere')]);
 
   await panel.tell({ need: file });
   assert.deepStrictEqual(panel.sent.pop(), { file, picture: `data:image/png;base64,${Buffer.from('png').toString('base64')}` });

@@ -445,7 +445,7 @@ async function overview({ click, row, targets, menu, menuAt }) {
   })));
   const all = await pageWith('SolidCraft Designs');
   await loaded(all, 3);
-  assert.deepStrictEqual(await shown(all), [['designs', 'part [v2]'], ['designs/clips', 'left', 'right']]);
+  assert.deepStrictEqual(await shown(all), [['designs', 'part [v2]'], ['clips', 'left', 'right']]);
   passed('the button in a preview shows all designs with their pictures, without those that git ignores');
 
   if (process.env.PICTURE) {
@@ -455,7 +455,7 @@ async function overview({ click, row, targets, menu, menuAt }) {
   assert(await all.run(() => document.activeElement.id === 'search'), 'the search field has the focus');
   await click(await placeOf(all, '#search'));
   await workbench.call('Input.insertText', { text: 'CLIPS le' });
-  await until('the search shows one design', async () => JSON.stringify(await shown(all)) === '[["designs/clips","left"]]');
+  await until('the search shows one design', async () => JSON.stringify(await shown(all)) === '[["clips","left"]]');
   assert.strictEqual(await all.run(() => document.getElementById('count').textContent), '1 design');
   await workbench.call('Input.insertText', { text: 'x' });
   await until('the search shows nothing', async () => (await shown(all)).length === 0);
@@ -474,6 +474,13 @@ async function overview({ click, row, targets, menu, menuAt }) {
     }
   };
   const listOpen = () => all.run(() => !document.getElementById('folders').hidden);
+  /** Chooses the first folder of the list, which has all designs. */
+  const chooseAll = async () => {
+    await click(await placeOf(all, '#folder'));
+    await until('the list opens for all designs', listOpen);
+    await click(await placeOf(all, '#folders > div'));
+    await until('the list closes', async () => !(await listOpen()));
+  };
   assert.deepStrictEqual(await texts('h2 .number'), ['3', '2'], 'a heading has the number of its folder');
   await click(await placeOf(all, '#folder'));
   await until('the list of folders opens', listOpen);
@@ -483,9 +490,9 @@ async function overview({ click, row, targets, menu, menuAt }) {
     fs.writeFileSync(process.env.PICTURE_LIST, Buffer.from(data, 'base64'));
   }
   await click(await placeOf(all, '#folders > div:last-child'));
-  await until('the chosen folder is shown', async () => JSON.stringify(await shown(all)) === '[["designs/clips","left","right"]]');
+  await until('the chosen folder is shown', async () => JSON.stringify(await shown(all)) === '[["clips","left","right"]]');
   assert.deepStrictEqual([await texts('#folder'), await texts('#count'), await listOpen()], [['clips2'], ['2 designs'], false]);
-  await click(await placeOf(all, 'section:not([hidden]) h2 button'));
+  await chooseAll();
   await until('all designs are shown again', async () => (await shown(all)).length === 2);
   await click(await placeOf(all, 'section:last-child h2 button:last-of-type'));
   await until('the folder of the heading is shown', async () => (await shown(all)).length === 1);
@@ -493,14 +500,14 @@ async function overview({ click, row, targets, menu, menuAt }) {
   await until('the list opens again', listOpen);
   await press('Escape');
   await until('Escape closes the list', async () => !(await listOpen()));
-  await click(await placeOf(all, 'section:not([hidden]) h2 button'));
+  await chooseAll();
   await until('all designs are back', async () => (await shown(all)).length === 2);
   await click(await placeOf(all, '#folder'));
   await until('the list opens for the keyboard', listOpen);
   await press('ArrowDown');
   await press('Enter');
   await until('the keyboard chooses a folder', async () => (await shown(all)).length === 1);
-  await click(await placeOf(all, 'section:not([hidden]) h2 button'));
+  await chooseAll();
   await until('all designs are there', async () => (await shown(all)).length === 2);
   passed('a folder can be chosen in the list and in the headings, with the mouse and the keyboard');
 
@@ -518,8 +525,12 @@ async function overview({ click, row, targets, menu, menuAt }) {
       groups: [{ path: 'cad/designs', designs: [design, { ...design, file: '/b.sc', title: 'b', path: 'cad' }] }],
     });
   }, fs.realpathSync(inside('designs')));
-  await until('the chosen folder is still chosen', async () => JSON.stringify(await shown(all)) === '[["cad/designs/clips","a"]]');
-  await click(await placeOf(all, 'h2 button'));
+  await until('the chosen folder is still chosen', async () => JSON.stringify(await shown(all)) === '[["designs/clips","a"]]');
+  // The folder that held all designs before is now a choice of its own.
+  await click(await placeOf(all, 'section:not([hidden]) h2 button'));
+  await until('a folder above it is chosen in the heading', async () => (await texts('#folder'))[0].startsWith('designs'));
+  assert.deepStrictEqual(await shown(all), [['designs', 'a']], 'the design outside the folder is not shown');
+  await chooseAll();
 
   // The list stays open when the designs change.
   await click(await placeOf(all, '#folder'));
@@ -527,7 +538,7 @@ async function overview({ click, row, targets, menu, menuAt }) {
   await press('ArrowDown');
   await press('ArrowDown');
   fs.copyFileSync(inside('designs', 'clips', 'left.sc'), inside('designs', 'clips', 'middle.sc'));
-  await until('the new design is shown', async () => JSON.stringify((await shown(all))[1]) === '["designs/clips","left","middle","right"]');
+  await until('the new design is shown', async () => JSON.stringify((await shown(all))[1]) === '["clips","left","middle","right"]');
   assert.deepStrictEqual([await listOpen(), await texts('#folders > div'), await texts('#folders > :focus')], [true, ['designs4', 'clips3'], ['clips3']]);
   await press('Escape');
   await loaded(all, 4);
@@ -538,9 +549,9 @@ async function overview({ click, row, targets, menu, menuAt }) {
   fs.copyFileSync(inside('designs', 'clips', 'left.sc'), inside('more', 'two.sc'));
   const names = async () => (await shown(all)).map(([name]) => name).join();
   fs.renameSync(inside('more'), inside('designs', 'more'));
-  await until('the folder that is moved here is shown', async () => (await names()) === 'designs,designs/clips,designs/more');
+  await until('the folder that is moved here is shown', async () => (await names()) === 'designs,clips,more');
   fs.renameSync(inside('designs', 'more'), inside('more'));
-  await until('the folder that is moved away is gone', async () => (await names()) === 'designs,designs/clips');
+  await until('the folder that is moved away is gone', async () => (await names()) === 'designs,clips');
   passed('a folder that is moved here or away appears and disappears');
 
   await click(await placeOf(all, 'section:last-child .tile'));

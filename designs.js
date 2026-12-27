@@ -139,6 +139,15 @@ function grouped(files, tops = []) {
   return { folders, groups };
 }
 
+/** When `file` was last changed, in milliseconds, or 0 when it is gone. */
+function timeOf(file) {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch (_) {
+    return 0;
+  }
+}
+
 const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function overviewPage(webview, title, folder) {
@@ -150,38 +159,50 @@ function overviewPage(webview, title, folder) {
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>
-  body { margin: 0; padding: 0 16px 16px; font-family: var(--vscode-font-family); color: var(--vscode-foreground); }
+  body { margin: 0; padding: 0 16px 16px; font-family: var(--vscode-font-family); color: var(--vscode-foreground);
+    /* The colour of VS Code for less important text is the same as that of other text in some themes. */
+    --quiet: color-mix(in srgb, var(--vscode-foreground) 70%, transparent); }
   [hidden] { display: none !important; }
   header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0;
     background: var(--vscode-editor-background); }
   h1 { font-size: 13px; font-weight: 600; margin: 0; }
-  h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; font-size: 13px; font-weight: 400; margin: 12px 0 8px;
-    color: var(--vscode-descriptionForeground); }
+  h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; font-size: 13px; font-weight: 400; margin: 0 0 10px;
+    padding: 6px 10px; border-radius: 4px; color: var(--vscode-descriptionForeground);
+    background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent); }
+  section:not([hidden]) ~ section h2 { margin-top: 20px; }
   h2 button { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
   h2 button:hover { text-decoration: underline; }
   h2 button:last-of-type { font-weight: 600; color: var(--vscode-foreground); }
-  .number { font-size: 12px; font-weight: 400; color: var(--vscode-descriptionForeground); }
+  .number { font-size: 12px; font-weight: 400; color: var(--quiet); }
   #chooser { position: relative; flex: 0 1 220px; min-width: 120px; }
-  #folder, #folders div { display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: 100%; font-size: 13px;
+  #folder, #folders div, #orders div { display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: 100%; font-size: 13px;
     cursor: pointer; }
   #folder { padding: 4px 6px; font-family: inherit; border-radius: 2px; color: var(--vscode-dropdown-foreground);
     background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); }
   #folder .name, #folders .name { flex: 1; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-  #chooser svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; }
-  #folders { position: absolute; top: calc(100% + 2px); left: 0; box-sizing: border-box; min-width: 100%; width: 290px;
-    max-height: calc(100vh - 70px); overflow-y: auto; padding: 4px; border-radius: 4px; color: var(--vscode-menu-foreground);
+  #chooser svg, #sorter svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; }
+  #folders { min-width: 100%; width: 290px; max-height: calc(100vh - 70px); overflow-y: auto; }
+  #folders, #orders { position: absolute; z-index: 1; max-width: calc(100vw - 16px); top: calc(100% + 2px); left: 0; box-sizing: border-box; padding: 4px; border-radius: 4px;
+    color: var(--vscode-menu-foreground);
     background: var(--vscode-menu-background); border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, transparent));
     box-shadow: 0 2px 8px var(--vscode-widget-shadow); }
-  #folders div { height: 22px; padding-right: 6px; border-radius: 3px; }
-  #folders div:hover { background: var(--vscode-list-hoverBackground); }
+  #folders div, #orders div { height: 22px; padding-right: 6px; border-radius: 3px; }
+  #folders div:hover, #orders div:hover { background: var(--vscode-list-hoverBackground); }
   #folders [aria-selected=true] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); }
   #folders [aria-selected=true] .number { color: inherit; }
+  #sorter { position: relative; margin-left: -4px; }
+  #sort { display: flex; padding: 4px; color: var(--vscode-icon-foreground); background: none; border: 0; border-radius: 4px; cursor: pointer; }
+  #sort:hover, #sort[aria-expanded=true] { background: var(--vscode-toolbar-hoverBackground); }
+  #orders div { padding: 0 12px 0 6px; white-space: nowrap; }
+  #orders [aria-checked=false] svg { visibility: hidden; }
   #search { flex: 0 1 260px; box-sizing: border-box; padding: 4px 6px; font: inherit; font-size: 13px; border-radius: 2px;
     color: var(--vscode-input-foreground); background: var(--vscode-input-background);
     border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, transparent)); }
   #search::placeholder { color: var(--vscode-input-placeholderForeground); }
   :focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-  #count, #none, .folder { color: var(--vscode-descriptionForeground); font-size: 12px; }
+  #count, #none { color: var(--vscode-descriptionForeground); font-size: 12px; }
+  #all { padding: 0; font: inherit; font-size: 12px; color: var(--vscode-textLink-foreground); background: none; border: 0; cursor: pointer; }
+  #all:hover { text-decoration: underline; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
   .tile { display: flex; flex-direction: column; min-width: 0; padding: 8px; text-align: left; font: inherit; font-size: 13px; cursor: pointer;
     color: inherit; background: none; border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent));
@@ -190,7 +211,7 @@ function overviewPage(webview, title, folder) {
   .tile .picture { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 4 / 3; margin-bottom: 6px;
     color: var(--vscode-descriptionForeground); font-size: 12px; }
   .tile img { width: 100%; height: 100%; object-fit: contain; }
-  .folder { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder { display: block; margin-top: 3px; font-size: 12px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A long name takes a second line, because the revision is often at its end. */
   .title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 </style>
@@ -203,7 +224,12 @@ function overviewPage(webview, title, folder) {
 <div id="folders" role="tree" aria-label="Folders" hidden></div>
 </div>
 <input id="search" type="search" placeholder="Search designs" aria-label="Search designs">
+<div id="sorter">
+<button id="sort" title="Choose the order of the designs" aria-label="Choose the order of the designs" aria-haspopup="menu" aria-expanded="false" aria-controls="orders"><svg viewBox="0 0 16 16"><path d="M4.5 3v10M2 10.5 4.5 13 7 10.5M9 4h5M9 8h4M9 12h2.5"/></svg></button>
+<div id="orders" role="menu" aria-label="Order" hidden></div>
+</div>
 <span id="count" role="status"></span>
+<button id="all" hidden>Show all folders</button>
 </header>
 <p id="none" hidden></p>
 <main id="groups"></main>
@@ -276,7 +302,9 @@ class DesignOverview {
       if (mine === turn && !closed) {
         shown = new Set(files);
         const tops = (vscode.workspace.workspaceFolders || []).filter(({ uri }) => uri.scheme === 'file').map(({ uri }) => uri.fsPath);
-        webview.postMessage(grouped(files, folder ? [key] : tops));
+        const { folders, groups } = grouped(files, folder ? [key] : tops);
+        groups.forEach(({ designs }) => designs.forEach((design) => (design.time = timeOf(design.file))));
+        webview.postMessage({ folders, groups });
       }
     };
     webview.onDidReceiveMessage(async (message) => {
@@ -305,7 +333,7 @@ class DesignOverview {
     // A saved design has a new picture. Its tile asks for it when it is in view.
     const changed = ({ fsPath }) => {
       if (path.extname(fsPath) === '.sc') {
-        webview.postMessage({ changed: fsPath });
+        webview.postMessage({ changed: fsPath, time: timeOf(fsPath) });
       }
     };
     watcher.onDidChange(changed);

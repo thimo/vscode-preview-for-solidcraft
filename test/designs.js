@@ -191,7 +191,7 @@ test('the overview lists the designs, gives their pictures and opens them', asyn
   await until(() => panel.sent.length === 1);
   assert.strictEqual(made.patterns.at(-1), '**/*.sc');
   const { folders, groups } = panel.sent.pop();
-  assert.deepStrictEqual(groups[0].designs, [{ file, title: 'part', path: 'nowhere', folder: '' }]);
+  assert.deepStrictEqual(groups[0].designs, [{ file, title: 'part', path: 'nowhere', folder: '', time: 0 }]);
   assert.deepStrictEqual(folders.map((one) => one.place), [at('nowhere')]);
 
   await panel.tell({ need: file });
@@ -226,11 +226,11 @@ test('each folder has one overview, which follows the changes in it until it is 
   const titles = () => panel.sent.pop().groups.flatMap((group) => group.designs.map((one) => one.title));
   assert.deepStrictEqual(titles(), ['a']);
   tell(watcher.create, 'cad', 'b.sc');
-  assert.deepStrictEqual(panel.sent.pop(), { changed: at('cad', 'b.sc') }, 'a design that is replaced has a new picture');
+  assert.deepStrictEqual(panel.sent.pop(), { changed: at('cad', 'b.sc'), time: 0 }, 'a design that is replaced has a new picture');
   await until(() => panel.sent.length);
   assert.deepStrictEqual(titles(), ['a', 'b']);
   tell(watcher.change, 'cad', 'a.sc');
-  assert.deepStrictEqual(panel.sent.pop(), { changed: at('cad', 'a.sc') });
+  assert.deepStrictEqual(panel.sent.pop(), { changed: at('cad', 'a.sc'), time: 0 });
 
   // A folder that is moved here or deleted gives one event, for the folder.
   made.found.push(at('cad', 'new', 'c.sc'));
@@ -280,6 +280,24 @@ test('the overview comes back in the tab that VS Code kept', async () => {
   // Without a usable state, the tab shows the whole workspace.
   assert(back(undefined).webview.html.includes('data-folder=""'));
   assert.strictEqual(back({ folder: 3 }).disposed, true);
+});
+
+test('the tab is told when each design was last changed', async (t) => {
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sc-preview-times-')));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, 'part.sc');
+  fs.writeFileSync(file, 'design');
+  const change = (seconds) => fs.utimesSync(file, seconds, seconds);
+  change(1000);
+  made.found = [file];
+  new DesignOverview(async () => null).show(vscode.Uri.file(folder));
+  const [panel, watcher] = [made.panels.at(-1), made.watchers.at(-1)];
+  panel.tell({ ready: true });
+  await until(() => panel.sent.length === 1);
+  assert.strictEqual(panel.sent.pop().groups[0].designs[0].time, 1000000);
+  change(2000);
+  watcher.change.forEach((listener) => listener(vscode.Uri.file(file)));
+  assert.deepStrictEqual(panel.sent.pop(), { changed: file, time: 2000000 });
 });
 
 test('a picture that is ready late does not replace a newer one', async () => {

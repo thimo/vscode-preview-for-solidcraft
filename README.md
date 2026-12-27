@@ -31,6 +31,10 @@ A click on a design opens its preview, and a right-click offers "Open in SolidCr
 stores in the designs. SolidCraft draws a picture for a design that has none.
 
 The list before the search field shows only the designs of one folder. A click on a folder name in a heading does the same.
+"Show all folders" brings the other designs back.
+
+The button after the search field sets the order: by folder, last changed first, or by name. The last two show one list without
+headings. "Last changed" is the time of the file on your computer, so a new copy from git has the time at which you made it.
 
 Designs that git ignores are left out, unless you choose the ignored folder itself. A folder with only one design is not in the
 list and has no heading. Its design is with those of the folder above it.

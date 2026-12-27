@@ -474,7 +474,7 @@ async function overview({ click, row, targets, menu, menuAt }) {
   const texts = (selector) => all.run((wanted) => [...document.querySelectorAll(wanted)].map((one) => one.textContent), selector);
   const press = async (key) => {
     for (const type of ['keyDown', 'keyUp']) {
-      await workbench.call('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { ArrowDown: 40, Enter: 13, Escape: 27 }[key] });
+      await workbench.call('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { ArrowUp: 38, ArrowDown: 40, Enter: 13, Escape: 27 }[key] });
     }
   };
   const listOpen = () => all.run(() => !document.getElementById('folders').hidden);
@@ -496,8 +496,11 @@ async function overview({ click, row, targets, menu, menuAt }) {
   await click(await placeOf(all, '#folders > div:last-child'));
   await until('the chosen folder is shown', async () => JSON.stringify(await shown(all)) === '[["clips","left","right"]]');
   assert.deepStrictEqual([await texts('#folder'), await texts('#count'), await listOpen()], [['clips2'], ['2 designs'], false]);
-  await chooseAll();
+  const allButton = () => all.run(() => document.getElementById('all').getClientRects().length > 0);
+  assert(await allButton(), 'the button that shows all folders is there');
+  await click(await placeOf(all, '#all'));
   await until('all designs are shown again', async () => (await shown(all)).length === 2);
+  assert(!(await allButton()), 'the button is gone when no folder is chosen');
   await click(await placeOf(all, 'section:last-child h2 button:last-of-type'));
   await until('the folder of the heading is shown', async () => (await shown(all)).length === 1);
   await click(await placeOf(all, '#folder'));
@@ -514,6 +517,41 @@ async function overview({ click, row, targets, menu, menuAt }) {
   await chooseAll();
   await until('all designs are there', async () => (await shown(all)).length === 2);
   passed('a folder can be chosen in the list and in the headings, with the mouse and the keyboard');
+
+  const order = async (n) => {
+    await click(await placeOf(all, '#sort'));
+    await until('the list of orders opens', () => all.run(() => !document.getElementById('orders').hidden));
+    await click(await placeOf(all, `#orders > div:nth-child(${n})`));
+  };
+  const tiles = () => all.run(() => [...document.querySelectorAll('.tile')].filter((one) => one.getClientRects().length)
+    .map((one) => [...one.querySelectorAll('.title, .folder')].map((part) => part.textContent).join(' in ')));
+  const touch = (seconds, ...names) => fs.utimesSync(inside('designs', ...names), seconds, seconds);
+  const seconds = Math.round(Date.now() / 1000);
+  touch(seconds - 20, DESIGN);
+  touch(seconds - 30, 'clips', 'right.sc');
+  touch(seconds - 40, 'clips', 'left.sc');
+  await order(2);
+  await until('the last changed design is the first', async () => (await tiles()).join() === 'part [v2],right in clips,left in clips');
+  assert.strictEqual(await all.run(() => document.querySelector('h2').getClientRects().length), 0, 'one list has no heading');
+  await all.run(() => [...document.querySelectorAll('.tile')].find((one) => one.textContent.startsWith('right')).focus());
+  touch(seconds, 'clips', 'left.sc');
+  await until('a saved design becomes the first', async () => (await tiles()).join() === 'left in clips,part [v2],right in clips');
+  assert.deepStrictEqual(await texts('.tile:focus .title'), ['right'], 'the tile keeps the focus');
+  await click(await placeOf(all, '#folder'));
+  await until('the list opens for the folder', listOpen);
+  await click(await placeOf(all, '#folders > div:last-child'));
+  await until('the folder filters the one list', async () => (await tiles()).join() === 'left in clips,right in clips');
+  await chooseAll();
+  await order(3);
+  await until('the designs are in order of name', async () => (await tiles()).join() === 'left in clips,part [v2],right in clips');
+  // With the keyboard, back to the folders.
+  await press('ArrowDown');
+  await until('the list of orders opens with the keyboard', () => all.run(() => document.activeElement.getAttribute('aria-checked') === 'true'));
+  await press('ArrowUp');
+  await press('ArrowUp');
+  await press('Enter');
+  await until('the headings are back', async () => (await texts('h2 .number')).join() === '3,2' && (await tiles()).join() === 'part [v2],left,right');
+  passed('the designs can be in order of the last change and of name, over all folders or in one folder');
 
   const labels = await menuAt(await placeOf(all, '.tile'));
   assert.deepStrictEqual(labels, ['Open in SolidCraft']);
@@ -561,9 +599,10 @@ async function overview({ click, row, targets, menu, menuAt }) {
   // VS Code closes the tabs of a git branch and gives them back later, in the same way as when the window is loaded again.
   // It closes a window that runs tests when that is loaded again, so the test cannot do that.
   await click(await placeOf(all, 'section:last-child h2 button:last-of-type'));
+  await order(2);
   await click(await placeOf(all, '#search'));
   await workbench.call('Input.insertText', { text: 'left' });
-  await until('one design is left', async () => JSON.stringify(await shown(all)) === '[["clips","left"]]');
+  await until('one design is left', async () => (await tiles()).join() === 'left in clips');
   // VS Code stores the state of a tab a moment later.
   await wait(1000);
   const { errors } = all;
@@ -575,7 +614,7 @@ async function overview({ click, row, targets, menu, menuAt }) {
   git('switch', 'main');
   await until('the tab is back', async () => (await overviewTabs()) === 1);
   all = await pageWith('SolidCraft Designs');
-  await until('the overview is back', async () => JSON.stringify(await shown(all)) === '[["clips","left"]]');
+  await until('the overview is back', async () => (await tiles()).join() === 'left in clips');
   assert.deepStrictEqual([await texts('#folder'), await all.run(() => document.getElementById('search').value)], [['clips3'], 'left']);
   assert.deepStrictEqual(errors, []);
   await all.run(() => {
@@ -584,8 +623,9 @@ async function overview({ click, row, targets, menu, menuAt }) {
     search.dispatchEvent(new Event('input'));
   });
   await chooseAll();
+  await order(1);
   await loaded(all, 4);
-  passed('the overview comes back with the git branch, with the chosen folder and the search text');
+  passed('the overview comes back with the git branch, with the chosen folder, the order and the search text');
 
   await click(await placeOf(all, 'section:last-child .tile'));
   await until('the preview of the tile opens', () => workbench.run(() =>

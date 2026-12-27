@@ -1,0 +1,432 @@
+// Shows a SolidCraft design file (.sc) in a tab. The small picture stored in the file is shown at once, then a sharp one
+// that SolidCraft's command line program draws, and then a 3D model from the same program. viewer.js draws the model.
+const vscode = require('vscode');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
+const { execFile, spawn } = require('child_process');
+const { readEntry } = require('./sczip');
+
+const WINDOWS = process.platform === 'win32';
+
+/** The path of SolidCraft's command line program, or null when it is not found. */
+function findCli() {
+  const name = WINDOWS ? 'solidcraft-cli.exe' : 'solidcraft-cli';
+  const { ProgramFiles, LOCALAPPDATA } = process.env;
+  const places = [
+    process.env.SOLIDCRAFT_CLI,
+    '/Applications/SolidCraft.app/Contents/MacOS/solidcraft-cli',
+    // The two folders of the Windows installer: for all users, and for one user.
+    ProgramFiles && path.join(ProgramFiles, 'SolidCraft', name),
+    LOCALAPPDATA && path.join(LOCALAPPDATA, 'Programs', 'SolidCraft', name),
+    ...(process.env.PATH || '').split(path.delimiter).map((dir) => dir && path.join(dir, name)),
+    // The Linux AppImage puts the program here, and this folder is not always in PATH.
+    path.join(os.homedir(), '.local', 'bin', name),
+  ];
+  return places.find((place) => place && fs.existsSync(place)) || null;
+}
+
+/** The SolidCraft app in the same folder as the command line program, or null. On a Mac this is the app bundle. */
+function findApp() {
+  const cli = findCli();
+  if (!cli) {
+    return null;
+  }
+  if (process.platform === 'darwin') {
+    const bundle = /^(.*\.app)\/Contents\//.exec(cli);
+    return bundle && bundle[1];
+  }
+  const app = path.join(path.dirname(fs.realpathSync(cli)), WINDOWS ? 'solidcraft.exe' : 'solidcraft');
+  return fs.existsSync(app) ? app : null;
+}
+
+/** Opens `file` in the SolidCraft app, or in the program set for .sc files when the app is not found. */
+function openInSolidCraft(file) {
+  const failed = (reason) => vscode.window.showErrorMessage('Could not open the design in SolidCraft: ' + reason);
+  const app = findApp();
+  if (process.platform === 'darwin') {
+    execFile('/usr/bin/open', ['-a', app || 'SolidCraft', file], (err, _stdout, stderr) => {
+      if (err) {
+        failed(String(stderr || err.message).trim());
+      }
+    });
+  } else if (app) {
+    const child = spawn(app, [file], { detached: true, stdio: 'ignore' });
+    child.on('error', (err) => failed(err.message));
+    child.unref();
+  } else {
+    vscode.env.openExternal(vscode.Uri.file(file)).then(
+      (opened) => opened || failed('no program is set for .sc files.'),
+      (err) => failed(err.message)
+    );
+  }
+}
+
+/** Stops a program that make() started. */
+function stop(child) {
+  if (WINDOWS) {
+    // The command line program starts the app to do the work, and Windows does not stop that one with it.
+    execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
+  } else {
+    child.kill();
+  }
+}
+
+const VIEWS = ['iso', 'front', 'back', 'left', 'right', 'top', 'bottom'];
+const WIDTH = 2400;
+const HEIGHT = 1800;
+
+const escapeHtml = (text) =>
+  String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function page(webview, title) {
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const scripts = ['camera.js', 'axes.js', 'viewer.js'].map((name) => {
+    const address = webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, name)));
+    return `<script nonce="${nonce}" src="${address}"></script>`;
+  }).join('\n');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; connect-src ${webview.cspSource}; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<style>
+  body { position: relative; margin: 0; padding: 12px 16px; box-sizing: border-box; height: 100vh; display: flex; flex-direction: column;
+    font-family: var(--vscode-font-family); color: var(--vscode-foreground); }
+  [hidden] { display: none !important; }
+  h1 { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+  p { margin: 0 0 8px; color: var(--vscode-descriptionForeground); font-size: 12px; }
+  .loading { font-size: 12px; font-weight: 400; margin-left: 12px; color: var(--vscode-descriptionForeground); }
+  .loading::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; vertical-align: -1px;
+    border-radius: 50%; border: 2px solid var(--vscode-progressBar-background); border-top-color: transparent;
+    animation: turn 0.8s linear infinite; }
+  @keyframes turn { to { transform: rotate(360deg); } }
+  .stage { position: relative; flex: 1; min-height: 160px; overflow: hidden; }
+  .stage > * { position: absolute; }
+  /* VS Code limits every picture to the size of the tab, which squeezes a picture that is placed partly outside it. */
+  #picture { max-width: none; max-height: none; }
+  /* The axis widget has the sizes of the one in SolidCraft, with the two buttons on the rim of the circle.
+     The buttons of the preview itself are to the left of it. */
+  .corner { position: absolute; z-index: 1; top: 8px; right: 12px; width: 104px; height: 104px;
+    --chip: var(--vscode-editorWidget-background, #f5f6f8); --ink: var(--vscode-foreground, #36445a);
+    --rim: color-mix(in srgb, var(--vscode-foreground, #36445a) 20%, var(--vscode-editor-background, #fff)); }
+  .vscode-light .corner { --ink: #36445a; }
+  h1, #note { margin-right: 190px; }
+  #axes { display: block; width: 104px; height: 104px; touch-action: none; cursor: grab; }
+  #axes .ring { fill: var(--chip); fill-opacity: 0.6; stroke: var(--rim); }
+  #axes:hover .ring { fill-opacity: 1; }
+  #axes .centre { fill: var(--ink); stroke: var(--chip); stroke-width: 1.4; }
+  #axes .minus circle { fill: var(--chip); }
+  #axes text { fill: #fff; font: 700 12.5px var(--vscode-font-family); text-anchor: middle; dominant-baseline: central;
+    user-select: none; }
+  .corner button { position: absolute; top: 2.5px; box-sizing: border-box; margin: 0; padding: 4.5px; cursor: pointer; width: 25px; height: 25px;
+    border-radius: 50%; color: var(--ink); background: var(--chip); border: 1px solid var(--rim); }
+  .corner button:hover { background: var(--vscode-editor-background, #fff); }
+  .corner button svg { display: block; width: 100%; height: 100%; }
+  #again { left: -27.5px; }
+  /* The logo has no circle and stands apart, because it leaves the preview. */
+  .corner #open { left: -67.5px; padding: 1px; border: 0; border-radius: 4px; background: none; }
+  .corner #open:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2)); }
+  #home { left: 2.5px; }
+  #around { right: 2.5px; }
+  canvas { inset: 0; width: 100%; height: 100%; }
+  canvas { cursor: grab; touch-action: none; }
+  canvas.held { cursor: grabbing; }
+</style>
+</head>
+<body>
+<div class="corner">
+<svg id="axes" viewBox="-52 -52 104 104"></svg>
+<button id="open" title="Open in SolidCraft"><svg viewBox="116.406 53.364 791.188 904.436"><defs><linearGradient id="sc1" x1="619.14" y1="179.734" x2="694.687" y2="396.761" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1d63c6"/><stop offset="1" stop-color="#15499e"/></linearGradient><linearGradient id="sc2" x1="619.14" y1="413.244" x2="790.839" y2="605.547" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#459fff"/><stop offset="1" stop-color="#2379e7"/></linearGradient><linearGradient id="sc3" x1="632.876" y1="399.508" x2="783.971" y2="968.175" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1b66cf"/><stop offset="1" stop-color="#124596"/></linearGradient><linearGradient id="sc4" x1="207.063" y1="303.357" x2="426.837" y2="968.175" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#258df5"/><stop offset="1" stop-color="#1461da"/></linearGradient><linearGradient id="sc5" x1="385.63" y1="53.364" x2="522.989" y2="510.769" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#51adff"/><stop offset="1" stop-color="#2b83f1"/></linearGradient></defs><g><path d="M547.883 282.66 L709.797 188.211 L709.797 375.985 Z" fill="url(#sc1)"/><path d="M727.797 593.626 L727.797 407.136 L889.571 500.381 Z" fill="url(#sc2)"/><path d="M530 521.17 L691.797 427.912 L691.797 655.928 L907.594 531.545 L907.594 740.159 L530 957.8 Z" fill="url(#sc3)"/><path d="M116.406 510.769 L116.406 303.529 L494 521.17 L494 957.8 L314.203 854.167 L314.203 624.777 Z" fill="url(#sc4)"/><path d="M134.374 272.334 L512 53.364 L691.828 157.015 L476.117 282.846 L673.752 396.761 L512 489.993 Z" fill="url(#sc5)"/></g></svg></button>
+<button id="again" title="Load the design again"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12.9 9.6A5.2 5.2 0 1 1 11.6 4.3"/><path fill="currentColor" stroke="currentColor" stroke-width="0.8" stroke-linejoin="round" d="M13.6 1.8v4.6H9z"/></svg></button>
+<button id="home" title="Show the Iso view"><svg viewBox="0 0 16 16"><path fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M8 2.2 2 7.3V13.8H6.3V10.4a.6.6 0 0 1 .6-.6h2.2a.6.6 0 0 1 .6.6v3.4H14V7.3z"/></svg></button>
+<button id="around" title="Turn the model half a turn" hidden><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M3 13V6.2a4 4 0 0 1 8 0V9.5"/><path fill="currentColor" stroke="currentColor" stroke-width="0.8" stroke-linejoin="round" d="M7.8 9.6h6.4L11 13.6z"/></svg></button></div>
+<h1>${escapeHtml(title)}<span id="loading" class="loading" hidden>Loading 3D model</span></h1>
+<p id="note" hidden></p>
+<div class="stage"><img id="picture" alt="Preview of ${escapeHtml(title)}" hidden><canvas id="model" hidden></canvas></div>
+${scripts}
+</body>
+</html>`;
+}
+
+/** The picture SolidCraft stored in the file at the last save, or null. */
+function storedPicture(file) {
+  try {
+    return readEntry(fs.readFileSync(file), 'cache/thumbnail.png');
+  } catch (_) {
+    return null;
+  }
+}
+
+// Files that SolidCraft is making, by their final name, so that one file is never made twice at once.
+const making = new Map();
+
+const sha1 = (text) => crypto.createHash('sha1').update(text).digest('hex');
+
+/** The name of the kept picture of `file` from `view`, for the version of the file on disk now. */
+function keptName(file, view, cacheDir) {
+  const stat = fs.statSync(file);
+  return path.join(cacheDir, sha1(`${file}|${stat.mtimeMs}|${stat.size}|${view}|${WIDTH}`) + '.png');
+}
+
+/** An export that takes longer than this is stopped. */
+const MODEL_MINUTES = 20;
+
+/** The first part of the name of every kept 3D model of `file`. */
+const modelPrefix = (file) => `model-${sha1(file)}-`;
+
+/** The name of the kept 3D model of `file`, for the version of the file on disk now. */
+function modelName(file, cacheDir) {
+  const stat = fs.statSync(file);
+  return path.join(cacheDir, modelPrefix(file) + sha1(`${stat.mtimeMs}|${stat.size}`) + '.glb');
+}
+
+/** Removes the 3D models of older versions of `file`, and stops SolidCraft where it is still making one. */
+function dropOldModels(file, cacheDir) {
+  const keep = modelName(file, cacheDir);
+  const old = (name) => path.basename(name).startsWith(modelPrefix(file)) && name !== keep;
+  for (const [out, job] of making) {
+    if (old(out)) {
+      making.delete(out);
+      stop(job.child);
+    }
+  }
+  try {
+    for (const name of fs.readdirSync(cacheDir).map((entry) => path.join(cacheDir, entry)).filter(old)) {
+      // A file with a temporary name can belong to an export that is still running, here or in another window.
+      if (!name.endsWith('.part.glb') || Date.now() - fs.statSync(name).mtimeMs > MODEL_MINUTES * 60000) {
+        fs.rmSync(name, { force: true });
+      }
+    }
+  } catch (_) {
+    // A model that cannot be removed only takes up space.
+  }
+}
+
+/** Removes the kept pictures of `file`, and the kept 3D model, so that all are made again. */
+function forget(file, cacheDir) {
+  for (const view of VIEWS) {
+    try {
+      fs.rmSync(keptName(file, view, cacheDir), { force: true });
+    } catch (_) {
+      // A picture that cannot be removed is drawn over.
+    }
+  }
+  try {
+    // An export of this version that is still running goes on, because another tab can be waiting for it.
+    fs.rmSync(modelName(file, cacheDir), { force: true });
+  } catch (_) {
+    // A model that cannot be removed is shown again.
+  }
+}
+
+/**
+ * Has SolidCraft's command line program make the file `out`. `args` gives its arguments for the name to write to, and
+ * `script`, when given, the commands to run for that name.
+ * Resolves when the file is there, at once when it was kept.
+ */
+function make(out, args, minutes, what, script) {
+  if (fs.existsSync(out)) {
+    return Promise.resolve();
+  }
+  if (making.has(out)) {
+    return making.get(out).done;
+  }
+  const cli = findCli();
+  if (!cli) {
+    return Promise.reject(new Error('SolidCraft was not found, so only the stored picture is shown.'));
+  }
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  // SolidCraft writes to a temporary name. The file gets its final name when it is complete.
+  const extension = path.extname(out);
+  const part = `${out.slice(0, -extension.length)}.${process.pid}-${crypto.randomBytes(4).toString('hex')}.part${extension}`;
+  const job = {};
+  job.done = new Promise((resolve, reject) => {
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      stop(job.child);
+    }, minutes * 60000);
+    job.child = execFile(cli, args(part), { windowsHide: true }, (err, _stdout, stderr) => {
+      clearTimeout(timer);
+      if (making.get(out) === job) {
+        making.delete(out);
+      }
+      if (err || !fs.existsSync(part)) {
+        fs.rmSync(part, { force: true });
+        const last = late
+          ? `it was not ready after ${minutes} minutes.`
+          : String(stderr || (err && err.message) || '').trim().split('\n').pop();
+        reject(new Error(`SolidCraft could not ${what}: ${last}`));
+        return;
+      }
+      try {
+        fs.renameSync(part, out);
+        resolve();
+      } catch (error) {
+        reject(error);
+      }
+    });
+    // An error here means that the program stopped early, which the function above already reports.
+    job.child.stdin.on('error', () => {});
+    job.child.stdin.end(script ? JSON.stringify(script(part)) : '');
+  });
+  making.set(out, job);
+  return job.done;
+}
+
+/** Draws `file` from `view`. Resolves to the PNG, kept per saved version. */
+async function drawnPicture(file, view, cacheDir) {
+  const out = keptName(file, view, cacheDir);
+  await make(out, (part) => ['snapshot', file, '--out', part, '--width', String(WIDTH), '--height', String(HEIGHT),
+    '--view', view, '--no-grid', '--no-axes', '--transparent', '--quality', 'fine'], 2, 'draw the picture');
+  return fs.readFileSync(out);
+}
+
+/** Exports the visible bodies of `file` as a 3D model. Resolves to the name of the GLB file, of which only the newest is kept. */
+async function exportedModel(file, cacheDir) {
+  const out = modelName(file, cacheDir);
+  dropOldModels(file, cacheDir);
+  await make(out, () => ['run', '-', '--in', file, '--quiet', '--allow-errors'], MODEL_MINUTES, 'export the 3D model',
+    (part) => [{ command: 'file.export', params: { path: part, visible_only: true } }]);
+  return out;
+}
+
+/** Draws every other view in the background, one after the other, so that a click on a view shows it at once. */
+async function drawOtherViews(file, first, cacheDir) {
+  for (const view of VIEWS) {
+    if (view !== first) {
+      try {
+        await drawnPicture(file, view, cacheDir);
+      } catch (_) {
+        return;
+      }
+    }
+  }
+}
+
+class ScPreviewProvider {
+  constructor(cacheDir) {
+    this.cacheDir = cacheDir;
+    // The open previews, each with the function that draws its picture again.
+    this.open = new Map();
+  }
+
+  /** Draws the picture of the preview that has the focus again. */
+  refreshActive() {
+    for (const [panel, again] of this.open) {
+      if (panel.active) {
+        again();
+      }
+    }
+  }
+
+  openCustomDocument(uri) {
+    return { uri, dispose() {} };
+  }
+
+  async resolveCustomEditor(document, panel) {
+    const file = document.uri.fsPath;
+    const name = path.basename(file);
+    const { webview } = panel;
+    webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.file(__dirname), vscode.Uri.file(this.cacheDir)],
+    };
+    let view = 'iso';
+    let turn = 0;
+    let pictureTurn = 0;
+    const send = (message) => webview.postMessage(message);
+    const asData = (png) => (png ? `data:image/png;base64,${png.toString('base64')}` : '');
+
+    const showPicture = async () => {
+      const mine = ++pictureTurn;
+      try {
+        const png = await drawnPicture(file, view, this.cacheDir);
+        if (mine === pictureTurn) {
+          send({ picture: asData(png) });
+        }
+      } catch (err) {
+        if (mine === pictureTurn) {
+          send({ note: err.message });
+        }
+      }
+    };
+
+    // Without a 3D model the pictures of the other views are drawn ahead, so that a click on a view shows it at once.
+    const stayWithPictures = (reason) => {
+      send({ model: null, loading: false, note: reason });
+      showPicture();
+      drawOtherViews(file, view, this.cacheDir);
+    };
+
+    const show = async () => {
+      const mine = ++turn;
+      send({ picture: asData(storedPicture(file)), loading: true, note: '' });
+      showPicture();
+      try {
+        const model = await exportedModel(file, this.cacheDir);
+        if (mine === turn) {
+          // The number makes the address new, so that a refresh does not get the previous model.
+          send({ model: `${webview.asWebviewUri(vscode.Uri.file(model))}?${Date.now()}` });
+        }
+      } catch (err) {
+        if (mine === turn) {
+          stayWithPictures(err.message);
+        }
+      }
+    };
+
+    const again = () => {
+      forget(file, this.cacheDir);
+      show();
+    };
+    this.open.set(panel, again);
+    webview.onDidReceiveMessage((message) => {
+      if (message.ready) {
+        show();
+      } else if (VIEWS.includes(message.view)) {
+        view = message.view;
+        if (message.still) {
+          showPicture();
+        }
+      } else if (message.again) {
+        again();
+      } else if (message.open) {
+        openInSolidCraft(file);
+      } else if (message.failed) {
+        stayWithPictures(message.failed);
+      }
+    });
+    // Load the design again when SolidCraft saves the file.
+    const watcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), name)
+    );
+    watcher.onDidChange(show);
+    watcher.onDidCreate(show);
+    panel.onDidDispose(() => {
+      turn++;
+      pictureTurn++;
+      this.open.delete(panel);
+      watcher.dispose();
+    });
+    webview.html = page(webview, name);
+  }
+}
+
+function activate(context) {
+  const cacheDir = path.join(context.globalStorageUri.fsPath, 'pictures');
+  const provider = new ScPreviewProvider(cacheDir);
+  context.subscriptions.push(
+    vscode.commands.registerCommand('scPreview.refresh', () => provider.refreshActive()),
+    vscode.window.registerCustomEditorProvider('scPreview.viewer', provider, {
+      supportsMultipleEditorsPerDocument: true,
+      webviewOptions: { retainContextWhenHidden: true },
+    })
+  );
+}
+
+function deactivate() {}
+
+module.exports = { findCli, findApp, activate, deactivate, drawnPicture, exportedModel, page, drawOtherViews, forget, keptName };

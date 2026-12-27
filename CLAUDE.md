@@ -21,6 +21,9 @@ It is plain JavaScript, without a build step and without dependencies.
 | `controls.js` | Works out the controls from the settings of SolidCraft and VS Code |
 | `glb.js` | Reads the GLB file, and works out the middle, the size and the edge lines of the model |
 | `viewer.js` | Draws the 3D model inside the tab |
+| `designs.js` | The overview: finds the designs, leaves out those that git ignores, and puts them in groups |
+| `overview.js` | Draws the tiles of the overview inside its tab, and filters them |
+| `icons/` | The icon of the button that shows the overview, for light and dark themes |
 | `sczip.js` | Reads one entry from the zip archive that a `.sc` file is |
 
 - The tab first shows the small stored picture, and then a sharp picture that `solidcraft-cli` draws. The visible bodies are
@@ -37,9 +40,9 @@ It is plain JavaScript, without a build step and without dependencies.
 - Run `npm test` to run all quick tests. The stand-ins that the tests share are in `test/support/`.
 - Run `node test/camera.js` after a change to `camera.js`, and `node test/controls.js` after a change to `controls.js` or to
   the settings in `package.json`.
-- Run `npm run test:window` after a change to `extension.js`, `viewer.js` or `axes.js`. It opens the design of
+- Run `npm run test:window` after a change to `extension.js`, `designs.js` or to a script of a tab. It opens the design of
   `test/sample/` in a separate VS Code window in the background, uses the mouse there, and closes the window. It needs a
-  Mac with SolidCraft and takes about 35 seconds.
+  Mac with SolidCraft and takes about a minute.
 - Test in a real VS Code window. A separate web page does not have the styles that VS Code adds to a tab, and it missed a
   fault for that reason. Do not start a web server for a test.
 - Start a separate window with its own settings in the background:

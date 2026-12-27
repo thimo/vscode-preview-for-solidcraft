@@ -15,7 +15,25 @@ This extension is unofficial. It is not made or supported by the makers of Solid
 - "Open in SolidCraft" opens the design in the app. It is a button in the preview, and a choice in the right-click menu of
   the explorer.
 
+- The overview shows all designs with their pictures, in groups per folder. You can choose a folder, and search by name.
+
 To see a design as text, use "Reopen Editor With" in VS Code.
+
+## Overview of all designs
+
+| Start | What it shows |
+|---|---|
+| Click the button in the title bar of a preview | All designs in the workspace |
+| Run "Show SolidCraft Designs" from the Command Palette | All designs in the workspace |
+| Right-click a folder in the explorer, and choose "Show SolidCraft Designs" | The designs in that folder and below it |
+
+A click on a design opens its preview, and a right-click offers "Open in SolidCraft". The pictures are those that SolidCraft
+stores in the designs. SolidCraft draws a picture for a design that has none.
+
+The list before the search field shows only the designs of one folder. A click on a folder name in a heading does the same.
+
+Designs that git ignores are left out, unless you choose the ignored folder itself. A folder with only one design is not in the
+list and has no heading. Its design is with those of the folder above it.
 
 ## What you need
 
@@ -105,5 +123,6 @@ code --install-extension preview-for-solidcraft-<version>.vsix
 
 ## Licence
 
-The code is under the [MIT License](LICENSE). The SolidCraft name and logo are not covered by it. They belong to the SolidCraft
-maintainers and are under [their brand licence](https://github.com/tangency-labs/solidcraft/blob/main/LICENSE-BRAND).
+The code is under the [MIT License](LICENSE). The SolidCraft name and logo are not covered by it, and neither are the icons in
+`icons/` that are drawn from the logo. They belong to the SolidCraft maintainers and are under
+[their brand licence](https://github.com/tangency-labs/solidcraft/blob/main/LICENSE-BRAND).

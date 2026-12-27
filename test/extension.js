@@ -10,6 +10,7 @@ const os = require('os');
 const path = require('path');
 
 const EXTENSION = require.resolve('../extension.js');
+const DESIGNS = require.resolve('../designs.js');
 const ENVIRONMENT = ['SOLIDCRAFT_CLI', 'SOLIDCRAFT_SETTINGS_DIR', 'APPDATA', 'XDG_DATA_HOME', 'LOCALAPPDATA', 'ProgramFiles', 'PATH'];
 const VIEWS = ['iso', 'front', 'back', 'left', 'right', 'top', 'bottom'];
 
@@ -37,7 +38,7 @@ if (mode === 'wait') {
 function fakeVscode() {
   const made = {
     settings: {}, watchers: [], commands: {}, errors: [], external: [], executed: [], configured: [], provider: null,
-    opens: true,
+    opens: true, panels: [], designs: [],
   };
   const listen = (list) => (listener) => list.push(listener);
   made.api = {
@@ -47,11 +48,14 @@ function fakeVscode() {
         Object.assign(this, { base, pattern });
       }
     },
+    ViewColumn: { Active: -1 },
     workspace: {
+      findFiles: async () => made.designs.map((file) => ({ ...made.api.Uri.file(file), scheme: 'file' })),
       getConfiguration: () => ({ get: (name) => made.settings[name] }),
       onDidChangeConfiguration: listen(made.configured),
+      getWorkspaceFolder: (uri) => (uri.fsPath.includes('elsewhere') ? undefined : {}),
       createFileSystemWatcher: ({ base, pattern }) => {
-        const watcher = { folder: base.fsPath, pattern, change: [], create: [], remove: [], disposed: false };
+        const watcher = { folder: base && base.fsPath, pattern, change: [], create: [], remove: [], disposed: false };
         made.watchers.push(watcher);
         return {
           onDidChange: listen(watcher.change),
@@ -64,6 +68,18 @@ function fakeVscode() {
     window: {
       showErrorMessage: (message) => made.errors.push(message),
       registerCustomEditorProvider: (_type, provider) => (made.provider = provider),
+      createWebviewPanel: (_type, title) => {
+        const panel = { title, messages: [] };
+        made.panels.push(panel);
+        return {
+          onDidDispose: () => {},
+          webview: {
+            asWebviewUri: (uri) => `webview:${uri.fsPath}`,
+            onDidReceiveMessage: (listener) => (panel.tell = listener),
+            postMessage: (message) => panel.messages.push(message),
+          },
+        };
+      },
     },
     commands: {
       registerCommand: (name, run) => (made.commands[name] = run),
@@ -109,10 +125,14 @@ function load(t, { platform = process.platform, env = {}, modules }) {
   });
   const original = Module._load;
   Module._load = function (request, parent, ...rest) {
+    if (parent && parent.filename === DESIGNS && request === 'vscode') {
+      return modules.vscode;
+    }
     return parent && parent.filename === EXTENSION && modules[request] ? modules[request] : original.call(this, request, parent, ...rest);
   };
   try {
     delete require.cache[EXTENSION];
+    delete require.cache[DESIGNS];
     return require(EXTENSION);
   } finally {
     Module._load = original;
@@ -701,7 +721,7 @@ test('a model that the tab cannot draw leaves the picture, with the reason', asy
 test('the link in the tab opens the setting programPath', (t) => {
   const made = setUp(t);
   openPreview(made, made.activate(), made.design('part.sc')).tell({ settings: true });
-  assert.deepStrictEqual(made.vscode.executed, [['workbench.action.openSettings', 'previewForSolidcraft.programPath']]);
+  assert.deepStrictEqual(made.vscode.executed.at(-1), ['workbench.action.openSettings', 'previewForSolidcraft.programPath']);
 });
 
 test('the refresh command reaches only the preview that has the focus', async (t) => {
@@ -815,6 +835,45 @@ test('Windows: the app next to the program is started', (t) => {
   extension.activate({ subscriptions: [], globalStorageUri: { fsPath: 'C:\\storage' } });
   vscode.commands['scPreview.open']({ fsPath: 'C:\\designs\\a.sc' });
   assert.deepStrictEqual(started, [['C:\\Program Files\\SolidCraft\\solidcraft.exe', 'C:\\designs\\a.sc']]);
+});
+
+test('Mac: "Open in SolidCraft" opens the design of a tile in the overview', (t) => {
+  const made = setUp(t, { platform: 'darwin' });
+  made.activate();
+  const app = installMacApp(made);
+  made.vscode.commands['scPreview.open']({ webviewSection: 'design', file: '/a.sc', webview: 'scPreview.designs' });
+  assert.deepStrictEqual(made.started, [['/usr/bin/open', '-a', app, '/a.sc']]);
+});
+
+test('the overview shows a folder of the explorer, and else the whole workspace', (t) => {
+  const made = setUp(t);
+  made.activate();
+  assert.deepStrictEqual(made.vscode.executed, [['setContext', 'scPreview.hasDesigns', true]]);
+  const show = made.vscode.commands['scPreview.designs'];
+  show(made.vscode.api.Uri.file(path.join(made.folder, 'cad')));
+  show(made.vscode.api.Uri.file(path.join(made.folder, 'cad', 'part.sc')));
+  show(made.vscode.api.Uri.file(path.join(made.folder, 'elsewhere', 'part.sc')));
+  assert.deepStrictEqual(made.vscode.panels.map((panel) => panel.title), ['Designs in cad', 'SolidCraft Designs', 'Designs in elsewhere']);
+});
+
+test('the overview uses the stored picture, else a drawn one, and none without SolidCraft', async (t) => {
+  const made = setUp(t);
+  made.activate();
+  const [plain, second] = [made.design('plain.sc'), made.design('second.sc')];
+  const stored = made.design('stored.sc', zip('cache/thumbnail.png', Buffer.from('stored')));
+  made.vscode.designs = [plain, second, stored];
+  made.vscode.commands['scPreview.designs']();
+  const [panel] = made.vscode.panels;
+  await panel.tell({ ready: true });
+  await until(() => panel.messages.length === 1);
+  const picture = async (file) => {
+    await panel.tell({ need: file });
+    const { picture: data } = panel.messages.pop();
+    return data && Buffer.from(data.split(',')[1], 'base64').toString();
+  };
+  assert.deepStrictEqual([await picture(stored), await picture(plain)], ['stored', null]);
+  made.install();
+  assert.deepStrictEqual(await Promise.all([picture(plain), picture(second)]), ['picture', 'picture']);
 });
 
 test('without the app, the program that is set for .sc files opens the design', async (t) => {

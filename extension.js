@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const { readEntry } = require('./sczip');
 const ScControls = require('./controls');
+const { DesignOverview } = require('./designs');
 
 const WINDOWS = process.platform === 'win32';
 const SECTION = 'previewForSolidcraft';
@@ -347,6 +348,20 @@ async function drawnPicture(file, view, cacheDir) {
   return fs.readFileSync(out);
 }
 
+/** Resolves to the picture for the overview: the stored one, or else one that SolidCraft draws. Null when there is neither. */
+function overviewPicture(cacheDir) {
+  // One drawing at a time, because a folder can have many designs without a stored picture.
+  let last = Promise.resolve();
+  return (file) => {
+    const stored = storedPicture(file);
+    if (stored) {
+      return Promise.resolve(stored);
+    }
+    last = last.then(() => drawnPicture(file, 'iso', cacheDir)).catch(() => null);
+    return last;
+  };
+}
+
 /** Exports the visible bodies of `file` as a 3D model. Resolves to the name of the GLB file, of which only the newest is kept. */
 async function exportedModel(file, cacheDir) {
   const out = modelName(file, cacheDir);
@@ -526,11 +541,14 @@ class ScPreviewProvider {
 function activate(context) {
   const cacheDir = path.join(context.globalStorageUri.fsPath, 'pictures');
   const provider = new ScPreviewProvider(cacheDir);
+  const overview = new DesignOverview(overviewPicture(cacheDir));
   const file = settingsFile();
   const watcher = vscode.workspace.createFileSystemWatcher(
     new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file))
   );
   const update = () => provider.updateControls();
+  // VS Code starts the extension when there is a design. From then on, the menu of a folder has the overview.
+  vscode.commands.executeCommand('setContext', 'scPreview.hasDesigns', true);
   watcher.onDidChange(update);
   watcher.onDidCreate(update);
   watcher.onDidDelete(update);
@@ -542,13 +560,25 @@ function activate(context) {
       }
       if (event.affectsConfiguration(`${SECTION}.programPath`)) {
         provider.showAll();
+        overview.askAgain();
       }
     }),
     vscode.commands.registerCommand('scPreview.refresh', () => provider.refreshActive()),
-    // The explorer gives the file under the mouse, and all selected files.
+    // The explorer gives the file under the mouse, and all selected files. The overview gives the design of the tile.
     vscode.commands.registerCommand('scPreview.open', (uri, selected) => {
-      const files = (selected && selected.length ? selected : [uri]).map((one) => one.fsPath);
+      const files = uri.webviewSection ? [uri.file] : (selected && selected.length ? selected : [uri]).map((one) => one.fsPath);
       files.filter((file) => path.extname(file) === '.sc').forEach(openInSolidCraft);
+    }),
+    // The explorer gives a folder. A preview gives its design, for all designs of the workspace that it is in. A design
+    // outside the workspace has the designs in its own folder.
+    vscode.commands.registerCommand('scPreview.designs', (uri) => {
+      if (!uri || !uri.fsPath) {
+        overview.show(null);
+      } else if (path.extname(uri.fsPath) !== '.sc') {
+        overview.show(uri);
+      } else {
+        overview.show(vscode.workspace.getWorkspaceFolder(uri) ? null : vscode.Uri.file(path.dirname(uri.fsPath)));
+      }
     }),
     vscode.window.registerCustomEditorProvider('scPreview.viewer', provider, {
       supportsMultipleEditorsPerDocument: true,

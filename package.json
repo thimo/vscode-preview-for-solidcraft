@@ -2,7 +2,7 @@
   "name": "preview-for-solidcraft",
   "displayName": "Preview for SolidCraft",
   "description": "Shows a SolidCraft design file (.sc) as a 3D model that can be turned.",
-  "version": "0.8.5",
+  "version": "0.9.3",
   "publisher": "thimo",
   "license": "MIT",
   "author": {
@@ -30,7 +30,9 @@
     "Other"
   ],
   "main": "./extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "workspaceContains:**/*.sc"
+  ],
   "scripts": {
     "test": "node --test test/*.js",
     "test:window": "node test/window/run.js",
@@ -171,6 +173,14 @@
       {
         "command": "scPreview.open",
         "title": "Open in SolidCraft"
+      },
+      {
+        "command": "scPreview.designs",
+        "title": "Show SolidCraft Designs",
+        "icon": {
+          "light": "icons/designs-light.svg",
+          "dark": "icons/designs-dark.svg"
+        }
       }
     ],
     "menus": {
@@ -185,9 +195,25 @@
           "command": "scPreview.open",
           "when": "resourceScheme == file && resourceExtname == .sc",
           "group": "navigation"
+        },
+        {
+          "command": "scPreview.designs",
+          "when": "resourceScheme == file && explorerResourceIsFolder && scPreview.hasDesigns",
+          "group": "navigation"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "scPreview.open",
+          "when": "webviewId == 'scPreview.designs' && webviewSection == 'design'"
         }
       ],
       "editor/title": [
+        {
+          "command": "scPreview.designs",
+          "when": "activeCustomEditorId == 'scPreview.viewer'",
+          "group": "navigation"
+        },
         {
           "command": "scPreview.refresh",
           "when": "activeCustomEditorId == 'scPreview.viewer'",

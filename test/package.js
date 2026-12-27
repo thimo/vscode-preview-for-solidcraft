@@ -28,7 +28,7 @@ function used() {
       createFileSystemWatcher: () => ({ onDidChange: ignore, onDidCreate: ignore, onDidDelete: ignore }),
     },
     window: { registerCustomEditorProvider: (type) => found.editors.push(type) },
-    commands: { registerCommand: (name) => found.commands.push(name) },
+    commands: { registerCommand: (name) => found.commands.push(name), executeCommand: ignore },
   };
   const original = Module._load;
   Module._load = function (request, ...rest) {
@@ -122,8 +122,10 @@ test('the package holds everything that the extension loads, and nothing else', 
   assert(!/WARNING/.test(made.stdout + made.stderr), made.stdout + made.stderr);
   const vsix = fs.readFileSync(path.join(folder, 'made.vsix'));
 
-  // The main file, the files that it requires, and the scripts of the tab.
-  const needed = new Set(['package.json', path.posix.normalize(manifest.main), ...SCRIPTS]);
+  // The main file, the files that it requires, the scripts of the tab, and the icons of the commands.
+  const icons = manifest.contributes.commands.flatMap(({ icon }) => (icon && icon.light ? [icon.light, icon.dark] : []));
+  assert.strictEqual(icons.length, 2);
+  const needed = new Set(['package.json', path.posix.normalize(manifest.main), ...SCRIPTS, 'overview.js', ...icons]);
   for (const name of needed) {
     if (name.endsWith('.js')) {
       for (const [, required] of read(name).matchAll(/require\('(\.\/[\w-]+)(?:\.js)?'\)/g)) {
@@ -131,7 +133,7 @@ test('the package holds everything that the extension loads, and nothing else', 
       }
     }
   }
-  assert(needed.has('sczip.js') && needed.has('glb.js'));
+  assert(needed.has('sczip.js') && needed.has('glb.js') && needed.has('designs.js'));
   for (const name of needed) {
     const data = readEntry(vsix, `extension/${name}`);
     assert(data, `${name} is not in the package`);

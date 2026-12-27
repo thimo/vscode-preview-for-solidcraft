@@ -1,5 +1,5 @@
 // Tries the preview in a real VS Code window: `node test/window/run.js`. It needs a Mac with VS Code and SolidCraft, and
-// takes about half a minute. The window opens in the background with its own settings, and closes at the end.
+// takes about a minute. The window opens in the background with its own settings, and closes at the end.
 //
 // The mouse is moved through the debugging port of the window. What the preview does is read from pictures of
 // the tab: the plate of the sample is blue, and the block on it is orange.
@@ -176,13 +176,20 @@ function change(before, after) {
 }
 
 let workbench;
+const passed = (text) => console.log(`✔ ${text}`);
 
 async function main() {
-  const passed = (text) => console.log(`✔ ${text}`);
   fs.mkdirSync(inside('designs'));
   fs.mkdirSync(inside('solidcraft'));
   fs.copyFileSync(path.join(__dirname, '..', 'sample', 'sample.sc'), inside('designs', DESIGN));
   fs.writeFileSync(inside('designs', 'notes.txt'), 'text\n');
+  // For the overview: a folder with two designs, and one that git ignores.
+  for (const names of [['clips', 'left.sc'], ['clips', 'right.sc'], ['tries', 'try.sc']]) {
+    fs.mkdirSync(inside('designs', names[0]), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, '..', 'sample', 'sample.sc'), inside('designs', ...names));
+  }
+  fs.writeFileSync(inside('designs', '.gitignore'), 'tries/\n');
+  execFileSync('git', ['init', '-q', inside('designs')]);
   writeSettings({});
   const port = await freePort();
   execFileSync('open', ['-g', '-n', '-a', 'Visual Studio Code', '--env', `SOLIDCRAFT_SETTINGS_DIR=${inside('solidcraft')}`, '--args',
@@ -352,25 +359,202 @@ async function main() {
   assert.strictEqual(change(turned, await look()), 'nothing');
   passed('a saved design is loaded again, and the model keeps its position');
 
-  const menu = async (name) => {
-    await click(await row(name), 'right');
-    const labels = await until(`the menu of ${name} opens`, async () => {
-      const found = await workbench.run(() => [document, ...[...document.querySelectorAll('*')].map((one) => one.shadowRoot).filter(Boolean)]
-        .flatMap((one) => [...one.querySelectorAll('.monaco-menu .action-label')]).map((one) => one.textContent.trim()).filter(Boolean));
-      return found.length && found;
-    });
+  /** Right-clicks at a place, and tells what the menu has. Chooses `wanted` from it, or closes it. */
+  /** The items of the open menu with their places, or false. */
+  const menuOpen = async () => {
+    const found = await workbench.run(() => [document, ...[...document.querySelectorAll('*')].map((one) => one.shadowRoot).filter(Boolean)]
+      .flatMap((one) => [...one.querySelectorAll('.monaco-menu .action-label')])
+      .map((one) => [one.textContent.trim(), one.getBoundingClientRect()])
+      .map(([label, box]) => ({ label, place: [box.x + box.width / 2, box.y + box.height / 2] })).filter((one) => one.label));
+    return found.length > 0 && found;
+  };
+  const menuAt = async (place, wanted) => {
+    await click(place, 'right');
+    const entries = await until('the menu opens', menuOpen);
+    const labels = entries.map((one) => one.label);
+    if (wanted) {
+      assert(labels.includes(wanted), `${wanted} is in the menu: ${labels}`);
+      // VS Code ignores a click in a menu that has just opened.
+      await wait(700);
+      if (!(await menuOpen())) {
+        return menuAt(place, wanted);
+      }
+      await click(entries.find((one) => one.label === wanted).place);
+      return labels;
+    }
     for (const type of ['keyDown', 'keyUp']) {
       await workbench.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     }
     await wait(500);
     return labels;
   };
+  const menu = async (name, wanted) => menuAt(await row(name), wanted);
   assert((await menu(DESIGN)).includes('Open in SolidCraft'));
   assert(!(await menu('notes.txt')).includes('Open in SolidCraft'));
   passed('only a design has "Open in SolidCraft" in its right-click menu');
 
   assert.deepStrictEqual(preview.errors, []);
   passed('the tab reports no errors');
+
+  await overview({ click, row, targets, menu, menuAt });
+}
+
+/** Tries the overview, from the menu of a folder and from the button in the preview. */
+async function overview({ click, row, targets, menu, menuAt }) {
+  const pageWith = (what) => until(what, async () => {
+    for (const target of (await targets()).filter((one) => one.type === 'iframe')) {
+      const page = await connect(target);
+      await page.call('Runtime.enable');
+      await page.call('Log.enable');
+      for (page.context of page.contexts) {
+        const title = await page.run(() => document.getElementById('search') && document.querySelector('h1').textContent).catch(() => null);
+        if (title === what) {
+          return page;
+        }
+      }
+      page.close();
+    }
+    return null;
+  });
+  const shown = (page) => page.run(() => [...document.querySelectorAll('section')].filter((one) => !one.hidden).map((section) => [
+    [...section.querySelectorAll('h2 button')].map((one) => one.textContent).join('/'),
+    ...[...section.querySelectorAll('.tile')].filter((one) => !one.hidden).map((one) => one.querySelector('.title').textContent),
+  ]));
+  const loaded = (page, count) => until(`${count} pictures are shown`, () => page.run((wanted) =>
+    [...document.querySelectorAll('.tile img')].filter((one) => one.complete && one.naturalWidth === 512 && one.clientWidth > 100).length === wanted, count));
+  /** The middle of an element of the page in the window. */
+  const placeOf = async (page, selector) => {
+    const [x, y] = await page.run((wanted) => {
+      const box = document.querySelector(wanted).getBoundingClientRect();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    }, selector);
+    const frame = await workbench.run(() => {
+      const box = [...document.querySelectorAll('iframe.webview')].find((one) => one.getClientRects().length && one.getBoundingClientRect().width).getBoundingClientRect();
+      return [box.x, box.y];
+    });
+    return [frame[0] + x, frame[1] + y];
+  };
+
+  // The button in the title of the preview shows the whole workspace.
+  await click(await until('the button of the overview', () => workbench.run(() => {
+    const found = document.querySelector('.editor-actions [aria-label^="Show SolidCraft Designs"]');
+    const box = found && found.getBoundingClientRect();
+    return box && box.width && [box.x + box.width / 2, box.y + box.height / 2];
+  })));
+  const all = await pageWith('SolidCraft Designs');
+  await loaded(all, 3);
+  assert.deepStrictEqual(await shown(all), [['designs', 'part [v2]'], ['designs/clips', 'left', 'right']]);
+  passed('the button in a preview shows all designs with their pictures, without those that git ignores');
+
+  if (process.env.PICTURE) {
+    const { data } = await workbench.call('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(process.env.PICTURE, Buffer.from(data, 'base64'));
+  }
+  assert(await all.run(() => document.activeElement.id === 'search'), 'the search field has the focus');
+  await click(await placeOf(all, '#search'));
+  await workbench.call('Input.insertText', { text: 'CLIPS le' });
+  await until('the search shows one design', async () => JSON.stringify(await shown(all)) === '[["designs/clips","left"]]');
+  assert.strictEqual(await all.run(() => document.getElementById('count').textContent), '1 design');
+  await workbench.call('Input.insertText', { text: 'x' });
+  await until('the search shows nothing', async () => (await shown(all)).length === 0);
+  assert.strictEqual(await all.run(() => document.getElementById('none').textContent), 'No design has this name.');
+  await all.run(() => {
+    const search = document.getElementById('search');
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+  });
+  passed('the search field filters on the words of the name and the folder');
+
+  const texts = (selector) => all.run((wanted) => [...document.querySelectorAll(wanted)].map((one) => one.textContent), selector);
+  const press = async (key) => {
+    for (const type of ['keyDown', 'keyUp']) {
+      await workbench.call('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { ArrowDown: 40, Enter: 13, Escape: 27 }[key] });
+    }
+  };
+  const listOpen = () => all.run(() => !document.getElementById('folders').hidden);
+  assert.deepStrictEqual(await texts('h2 .number'), ['3', '2'], 'a heading has the number of its folder');
+  await click(await placeOf(all, '#folder'));
+  await until('the list of folders opens', listOpen);
+  assert.deepStrictEqual(await texts('#folders > div'), ['designs3', 'clips2']);
+  if (process.env.PICTURE_LIST) {
+    const { data } = await workbench.call('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(process.env.PICTURE_LIST, Buffer.from(data, 'base64'));
+  }
+  await click(await placeOf(all, '#folders > div:last-child'));
+  await until('the chosen folder is shown', async () => JSON.stringify(await shown(all)) === '[["designs/clips","left","right"]]');
+  assert.deepStrictEqual([await texts('#folder'), await texts('#count'), await listOpen()], [['clips2'], ['2 designs'], false]);
+  await click(await placeOf(all, 'section:not([hidden]) h2 button'));
+  await until('all designs are shown again', async () => (await shown(all)).length === 2);
+  await click(await placeOf(all, 'section:last-child h2 button:last-of-type'));
+  await until('the folder of the heading is shown', async () => (await shown(all)).length === 1);
+  await click(await placeOf(all, '#folder'));
+  await until('the list opens again', listOpen);
+  await press('Escape');
+  await until('Escape closes the list', async () => !(await listOpen()));
+  await click(await placeOf(all, 'section:not([hidden]) h2 button'));
+  await until('all designs are back', async () => (await shown(all)).length === 2);
+  await click(await placeOf(all, '#folder'));
+  await until('the list opens for the keyboard', listOpen);
+  await press('ArrowDown');
+  await press('Enter');
+  await until('the keyboard chooses a folder', async () => (await shown(all)).length === 1);
+  await click(await placeOf(all, 'section:not([hidden]) h2 button'));
+  await until('all designs are there', async () => (await shown(all)).length === 2);
+  passed('a folder can be chosen in the list and in the headings, with the mouse and the keyboard');
+
+  const labels = await menuAt(await placeOf(all, '.tile'));
+  assert.deepStrictEqual(labels, ['Open in SolidCraft']);
+  passed('a tile has "Open in SolidCraft" in its right-click menu');
+
+  // The path of the chosen folder changes when a design elsewhere makes another folder the shared one.
+  await click(await placeOf(all, 'section:last-child h2 button:last-of-type'));
+  await all.run((place) => {
+    const folder = (path, name, level, end) => ({ path, name, level, count: 2, place: place + end });
+    const design = { file: '/a.sc', title: 'a', folder: '', path: 'cad/designs/clips' };
+    window.postMessage({
+      folders: [folder('cad', 'cad', 0, '/..'), folder('cad/designs', 'designs', 1, ''), folder('cad/designs/clips', 'clips', 2, '/clips')],
+      groups: [{ path: 'cad/designs', designs: [design, { ...design, file: '/b.sc', title: 'b', path: 'cad' }] }],
+    });
+  }, fs.realpathSync(inside('designs')));
+  await until('the chosen folder is still chosen', async () => JSON.stringify(await shown(all)) === '[["cad/designs/clips","a"]]');
+  await click(await placeOf(all, 'h2 button'));
+
+  // The list stays open when the designs change.
+  await click(await placeOf(all, '#folder'));
+  await until('the list is open', listOpen);
+  await press('ArrowDown');
+  await press('ArrowDown');
+  fs.copyFileSync(inside('designs', 'clips', 'left.sc'), inside('designs', 'clips', 'middle.sc'));
+  await until('the new design is shown', async () => JSON.stringify((await shown(all))[1]) === '["designs/clips","left","middle","right"]');
+  assert.deepStrictEqual([await listOpen(), await texts('#folders > div'), await texts('#folders > :focus')], [true, ['designs4', 'clips3'], ['clips3']]);
+  await press('Escape');
+  await loaded(all, 4);
+  passed('a new design appears in the open overview, which keeps the chosen folder and the open list');
+
+  fs.mkdirSync(inside('more'));
+  fs.copyFileSync(inside('designs', 'clips', 'left.sc'), inside('more', 'one.sc'));
+  fs.copyFileSync(inside('designs', 'clips', 'left.sc'), inside('more', 'two.sc'));
+  const names = async () => (await shown(all)).map(([name]) => name).join();
+  fs.renameSync(inside('more'), inside('designs', 'more'));
+  await until('the folder that is moved here is shown', async () => (await names()) === 'designs,designs/clips,designs/more');
+  fs.renameSync(inside('designs', 'more'), inside('more'));
+  await until('the folder that is moved away is gone', async () => (await names()) === 'designs,designs/clips');
+  passed('a folder that is moved here or away appears and disappears');
+
+  await click(await placeOf(all, 'section:last-child .tile'));
+  await until('the preview of the tile opens', () => workbench.run(() =>
+    [...document.querySelectorAll('.tab.active')].some((one) => one.textContent.includes('left.sc') && one.querySelector('.italic'))));
+  // The explorer unfolds the folder of the design, which moves the rows below it.
+  await row('left.sc');
+  await wait(1000);
+  passed('a click on a tile opens the preview of the design in the temporary tab, as in the explorer');
+
+  await menu('tries', 'Show SolidCraft Designs');
+  const tries = await pageWith('Designs in tries');
+  await loaded(tries, 1);
+  assert.deepStrictEqual(await shown(tries), [['tries', 'try']]);
+  assert.deepStrictEqual([...all.errors, ...tries.errors], []);
+  passed('the menu of a folder shows its designs, also when git ignores that folder');
 }
 
 if (process.platform !== 'darwin') {

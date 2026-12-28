@@ -10,6 +10,7 @@ First release.
   there at once, and the model follows when SolidCraft has exported it.
 - The mouse and the trackpad work as in your own SolidCraft, because the preview follows its navigation settings. The
   settings in VS Code offer twelve mouse mappings, and go before those of SolidCraft.
+- A 3D mouse of 3Dconnexion moves, turns and zooms the model, with the settings of the 3Dconnexion software.
 - The axis widget, the house button and the half-turn button change the view.
 - The preview loads a design again after every save, and the model keeps its position.
 - The overview shows all designs of a folder or of the workspace with their pictures. A list of folders and a search field

@@ -428,10 +428,10 @@
   /** The place that stays where it is while the wheel or the trackpad zooms. */
   const zoomPlace = (event) => (controls.zoomToPointer ? place(event) : [0, 0]);
 
-  /** How far towards the viewer the surface in the middle of the tab lies from the target, or null without one. */
-  function depthInMiddle() {
-    const { r, u, b, target } = camera;
-    const [r0, u0, b0] = [r, u, b].map((d) => ScCamera.dot(d, target));
+  /** How far towards the viewer the surface that is drawn at the point `place` lies from it, or null without one. */
+  function depthAt(place) {
+    const { r, u, b } = camera;
+    const [r0, u0, b0] = [r, u, b].map((d) => ScCamera.dot(d, place));
     let nearest = null;
     for (const { points, indices } of parts) {
       const at = (d, i, from) => d[0] * points[i] + d[1] * points[i + 1] + d[2] * points[i + 2] - from;
@@ -460,7 +460,7 @@
     // After zooming and moving, the target can lie far before or behind what is on screen. A small turn would then
     // throw the model out of the tab, so the target goes to the depth of the model first.
     if (camera.target.some((n, k) => Math.abs(n) > size[k] * 1.001)) {
-      const surface = depthInMiddle();
+      const surface = depthAt(camera.target);
       if (surface !== null) {
         const centre = -ScCamera.dot(camera.target, camera.b);
         const deep = ScCamera.add(camera.target, camera.b, centre);
@@ -646,6 +646,89 @@
       redraw();
     }
   }, { passive: false });
+
+  // --- The 3D mouse -------------------------------------------------------------------------------------------------
+
+  let active = false; // This tab is the one that the user works in.
+  let capPivot = [0, 0, 0]; // The point that the 3D mouse turns around.
+  let ray = null; // The place from which the 3D mouse looks for the surface of the model.
+
+  // How far the camera of the 3D mouse stands from the middle of the model. The view has no perspective, so it only has to
+  // be outside the model.
+  const standOff = () => radius * 3;
+
+  /** The camera with the directions `r`, `u` and `b` at the place `from`, as a matrix of which these four are the columns. */
+  const matrix = ({ r, u, b }, from) => [...[0, 1, 2].flatMap((k) => [r[k], u[k], b[k], from[k]]), 0, 0, 0, 1];
+
+  /** The properties of the view that the software of the 3D mouse asks for. */
+  const capReads = {
+    'coordinateSystem': () => [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1], // Z is up.
+    'views.front': () => matrix(ScCamera.level(...VIEWS.front), [0, 0, 0]),
+    'view.perspective': () => false,
+    'view.rotatable': () => true,
+    'view.affine': () => {
+      const now = gliding ? gliding.to : camera;
+      return matrix(now, ScCamera.add(now.target, now.b, standOff() - ScCamera.dot(now.target, now.b)));
+    },
+    'view.extents': () => {
+      if (!scale()) {
+        return undefined; // The tab is not shown.
+      }
+      endGlide();
+      const [x, y] = [canvas.clientWidth / 2 / scale(), canvas.clientHeight / 2 / scale()];
+      return [-x, -y, -2 * standOff(), x, y, 2 * standOff()];
+    },
+    'model.extents': () => [...size.map((n) => -n), ...size],
+    'model.unitsToMeters': () => 1,
+    'selection.empty': () => true,
+    'pivot.user': () => false,
+    'hit.lookat': () => {
+      const depth = ray && depthAt(ray);
+      return typeof depth === 'number' ? ScCamera.add(ray, camera.b, depth) : undefined;
+    },
+  };
+
+  /** What the software of the 3D mouse changes. */
+  const capWrites = {
+    'motion': (on) => {
+      if (on) {
+        endGlide();
+        wheelLeft = 0;
+        fitted = false;
+      }
+      pivot = null;
+      loose = null;
+    },
+    'view.affine': (m) => {
+      endGlide();
+      const [r, u, b, from] = [0, 1, 2, 3].map((k) => [m[k], m[k + 4], m[k + 8]]);
+      // Turning by nothing squares the directions up.
+      camera = { ...camera, ...ScCamera.turned({ r, u, b }, b, 0), target: ScCamera.add(from, b, -standOff()) };
+      if (!controls.freeTurn) {
+        // The vertical axis stays upright, as with the other controls.
+        camera = ScCamera.around(camera, ScCamera.dragged(camera, 0, 0, false), capPivot);
+      }
+      fitted = false;
+      redraw();
+    },
+    'view.extents': ([x0, , , x1]) => {
+      if (scale() && x1 > x0) {
+        zoomBy(canvas.clientWidth / (x1 - x0) / scale(), [0, 0]);
+      }
+    },
+    'pivot.position': (point) => {
+      capPivot = point;
+    },
+    'hit.lookfrom': (from) => {
+      ray = from;
+    },
+  };
+
+  const cap = ScSpaceMouse.make({
+    read: (name) => (parts && capReads[name] ? capReads[name]() : undefined),
+    write: (name, value) => parts && capWrites[name] && capWrites[name](value),
+  });
+
   new ResizeObserver(() => {
     framePicture();
     redraw();
@@ -676,6 +759,7 @@
       parts = null;
       camera = { ...camera, ...ScCamera.level(...VIEWS[lastView]) };
       fitted = true;
+      cap.use(false);
     }
     axes.draw(camera);
     setMode(false);
@@ -714,6 +798,7 @@
       parts.forEach(uploadSurface);
       loading.hidden = true;
       setMode(true);
+      cap.use(active);
       redraw();
       for (const part of bodies) {
         await pause();
@@ -737,6 +822,10 @@
     if (data.controls) {
       controls = data.controls;
       standUp();
+    }
+    if (data.active !== undefined) {
+      active = data.active;
+      cap.use(active && !!parts);
     }
     if (data.picture) {
       showPicture(data.picture);

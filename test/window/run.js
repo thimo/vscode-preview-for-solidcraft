@@ -201,6 +201,8 @@ async function main() {
     '--disable-workspace-trust', '--skip-welcome', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     // The window is not shown, unless SHOW=1 is set to watch the test.
     ...(process.env.SHOW ? [] : ['--hidden-window', `--extensionTestsPath=${path.join(__dirname, 'stay-open.js')}`]),
+    // A real 3D mouse on this computer must not move the model during the test.
+    '--host-resolver-rules=MAP 127.51.68.120 ~NOTFOUND',
     `--remote-debugging-port=${port}`, '--new-window', inside('designs')]);
   const targets = async () => {
     try {
@@ -399,7 +401,8 @@ async function main() {
   assert(!(await menu('notes.txt')).includes('Open in SolidCraft'));
   passed('only a design has "Open in SolidCraft" in its right-click menu');
 
-  assert.deepStrictEqual(preview.errors, []);
+  // The address of the 3D mouse is blocked in this window, which the browser reports.
+  assert.deepStrictEqual(preview.errors.filter((text) => !text.includes('ERR_NAME_NOT_RESOLVED')), []);
   passed('the tab reports no errors');
 
   await overview({ click, row, targets, menu, menuAt });

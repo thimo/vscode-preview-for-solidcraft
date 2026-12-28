@@ -248,7 +248,7 @@ for (const name of ['VERTEX_SHADER', 'FRAGMENT_SHADER', 'LINK_STATUS', 'ARRAY_BU
 function openPage({ scripts = SCRIPTS, platform = 'MacIntel', pixels = 1 } = {}) {
   const page = {
     posted: [], frames: [], time: 1000, webgl: true, links: true, lost: false, fetches: [], pictures: {}, decodes: [],
-    resized: [], scripts: SCRIPTS,
+    resized: [], scripts: SCRIPTS, sockets: [],
   };
   let callbacks = [];
   let timers = [];
@@ -326,9 +326,27 @@ function openPage({ scripts = SCRIPTS, platform = 'MacIntel', pixels = 1 } = {})
     navigator: { platform },
     acquireVsCodeApi: () => ({ postMessage: (message) => page.posted.push(JSON.parse(JSON.stringify(message))) }),
     requestAnimationFrame: (callback) => callbacks.push(callback),
-    setTimeout: (callback) => timers.push(callback),
+    setTimeout: (callback, delay = 0) => {
+      const timer = { callback, delay };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimeout: (timer) => (timers = timers.filter((one) => one !== timer)),
     fetch: (address) => new Promise((resolve, reject) => page.fetches.push({ address, resolve, reject })),
     Image: Picture,
+    WebSocket: class {
+      constructor(address, protocol) {
+        Object.assign(this, { address, protocol, sent: [], closed: false });
+        page.sockets.push(this);
+      }
+      send(text) {
+        this.sent.push(JSON.parse(text));
+      }
+      close() {
+        this.closed = true;
+        this.onclose();
+      }
+    },
     ResizeObserver: class {
       constructor(callback) {
         this.callback = callback;
@@ -367,17 +385,20 @@ function openPage({ scripts = SCRIPTS, platform = 'MacIntel', pixels = 1 } = {})
   };
   /** Lets the promises of the page go on, without running its timers. */
   page.promises = () => new Promise((resolve) => setImmediate(resolve));
-  /** Runs the timers that are due now, one round. */
-  page.tick = async () => {
-    const due = timers;
-    timers = [];
-    due.forEach((callback) => callback());
+  /** Runs the timers of at most `longest` milliseconds, one round. */
+  page.tick = async (longest = Infinity) => {
+    const due = timers.filter(({ delay }) => delay <= longest);
+    timers = timers.filter((timer) => !due.includes(timer));
+    due.forEach(({ callback }) => callback());
     await page.promises();
   };
+  /** The times of the timers that wait. */
+  page.delays = () => timers.map(({ delay }) => delay);
+  /** Lets the page finish what it does without waiting. */
   page.flush = async () => {
     await page.promises();
-    while (timers.length) {
-      await page.tick();
+    while (timers.some(({ delay }) => !delay)) {
+      await page.tick(0);
     }
   };
   /** A message from the extension. */

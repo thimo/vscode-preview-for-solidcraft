@@ -41,7 +41,7 @@ if (mode === 'wait') {
 /** The parts of the `vscode` module that the extension uses, which keep what the extension did with them. */
 function fakeVscode() {
   const made = {
-    settings: {}, watchers: [], commands: {}, errors: [], external: [], executed: [], configured: [], provider: null,
+    settings: {}, watchers: [], stateChanges: [], commands: {}, errors: [], external: [], executed: [], configured: [], provider: null,
     opens: true, panels: [], designs: [], serializers: {},
   };
   const listen = (list) => (listener) => list.push(listener);
@@ -70,6 +70,8 @@ function fakeVscode() {
       },
     },
     window: {
+      state: { focused: true },
+      onDidChangeWindowState: listen(made.stateChanges),
       showErrorMessage: (message) => made.errors.push(message),
       registerCustomEditorProvider: (_type, provider) => (made.provider = provider),
       registerWebviewPanelSerializer: (type, serializer) => (made.serializers[type] = serializer),
@@ -618,6 +620,7 @@ function openPreview(made, provider, file, { active = false } = {}) {
   tab.panel = {
     active,
     onDidDispose: (listener) => tab.disposed.push(listener),
+    onDidChangeViewState: (listener) => (tab.stateChanged = listener),
     webview: {
       cspSource: 'source',
       asWebviewUri: (uri) => `webview:${uri.fsPath}`,
@@ -659,6 +662,19 @@ test('without SolidCraft and without a kept model, the tab tells that it is miss
   assert.deepStrictEqual(tab.all('missing'), [true]);
   assert.deepStrictEqual(tab.all('note').filter(Boolean), []);
   assert.strictEqual(tab.messages.find((message) => message.missing).loading, false);
+});
+
+test('a preview knows whether the user works in it, for the 3D mouse', (t) => {
+  const made = setUp(t);
+  const tab = openPreview(made, made.activate(), made.design('part.sc'), { active: true });
+  tab.tell({ ready: true });
+  tab.panel.active = false;
+  tab.stateChanged();
+  tab.panel.active = true;
+  tab.stateChanged();
+  made.vscode.api.window.state.focused = false;
+  made.vscode.stateChanges.forEach((listener) => listener());
+  assert.deepStrictEqual(tab.all('active'), [true, false, true, false]);
 });
 
 test('Refresh exports the design again', async (t) => {

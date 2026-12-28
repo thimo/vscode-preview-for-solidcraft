@@ -11,6 +11,7 @@ This extension is unofficial. It is not made or supported by the makers of Solid
 - Click a `.sc` file in the explorer. The small picture that SolidCraft stores in the design is there at once, and the 3D model
   follows when SolidCraft has exported it.
 - The mouse and the trackpad work as in your own SolidCraft, because the preview follows its navigation settings.
+- A 3D mouse of 3Dconnexion moves, turns and zooms the model.
 - The preview loads the design again after every save, and the model keeps its position.
 - "Open in SolidCraft" opens the design in the app. It is a button in the preview, and a choice in the right-click menu of
   the explorer.
@@ -76,6 +77,13 @@ These are the controls with the Fusion mouse mapping and free orbit:
 
 The model turns around its middle while the tab shows that point, and else around the middle of the tab. The left button turns the
 model when the mapping does not use it.
+
+### 3D mouse
+
+A 3D mouse of 3Dconnexion works when the software of 3Dconnexion is installed and running. It moves the preview in the active
+tab while VS Code is the active program, and you do not have to click in the tab first. The speed, the directions and the turning
+point come from the settings of 3Dconnexion, and not from those of SolidCraft. With a fixed vertical axis, the 3D mouse does not
+tilt the model to the side either. The preview has no functions for the buttons of the device.
 
 ## Settings
 

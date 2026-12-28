@@ -28,6 +28,7 @@ function used() {
       createFileSystemWatcher: () => ({ onDidChange: ignore, onDidCreate: ignore, onDidDelete: ignore }),
     },
     window: {
+      onDidChangeWindowState: ignore,
       registerCustomEditorProvider: (type) => found.editors.push(type),
       registerWebviewPanelSerializer: (type) => found.restored.push(type),
     },

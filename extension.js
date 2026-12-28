@@ -134,7 +134,7 @@ const escapeHtml = (text) =>
 
 function page(webview, title) {
   const nonce = crypto.randomBytes(16).toString('hex');
-  const scripts = ['camera.js', 'axes.js', 'controls.js', 'glb.js', 'viewer.js'].map((name) => {
+  const scripts = ['camera.js', 'axes.js', 'controls.js', 'glb.js', 'spacemouse.js', 'viewer.js'].map((name) => {
     const address = webview.asWebviewUri(vscode.Uri.file(path.join(__dirname, name)));
     return `<script nonce="${nonce}" src="${address}"></script>`;
   }).join('\n');
@@ -142,7 +142,7 @@ function page(webview, title) {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; connect-src ${webview.cspSource}; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; connect-src ${webview.cspSource} https://127.51.68.120:8181 wss://127.51.68.120:*; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>
   body { position: relative; margin: 0; padding: 12px 16px; box-sizing: border-box; height: 100vh; display: flex; flex-direction: column;
     font-family: var(--vscode-font-family); color: var(--vscode-foreground); }
@@ -441,6 +441,11 @@ class ScPreviewProvider {
     }
   }
 
+  /** Tells a preview whether the user works in it, so that a 3D mouse moves only that one. */
+  tellActive(panel) {
+    panel.webview.postMessage({ active: panel.active && vscode.window.state.focused });
+  }
+
   /** Loads the designs of the open previews with the program that is set now. */
   showAll() {
     for (const { show } of this.open.values()) {
@@ -531,6 +536,7 @@ class ScPreviewProvider {
     webview.onDidReceiveMessage((message) => {
       if (message.ready) {
         send({ controls: this.controls });
+        this.tellActive(panel);
         show();
       } else if (VIEWS.includes(message.view)) {
         view = message.view;
@@ -559,6 +565,7 @@ class ScPreviewProvider {
     };
     watcher.onDidChange(saved);
     watcher.onDidCreate(saved);
+    panel.onDidChangeViewState(() => this.tellActive(panel));
     panel.onDidDispose(() => {
       turn++;
       pictureTurn++;
@@ -593,6 +600,11 @@ function activate(context) {
       if (event.affectsConfiguration(`${SECTION}.programPath`)) {
         provider.showAll();
         overview.askAgain();
+      }
+    }),
+    vscode.window.onDidChangeWindowState(() => {
+      for (const panel of provider.open.keys()) {
+        provider.tellActive(panel);
       }
     }),
     vscode.commands.registerCommand('scPreview.refresh', () => provider.refreshActive()),

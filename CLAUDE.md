@@ -21,6 +21,7 @@ It is plain JavaScript, without a build step and without dependencies.
 | `controls.js` | Works out the controls from the settings of SolidCraft and VS Code |
 | `glb.js` | Reads the GLB file, and works out the middle, the size and the edge lines of the model |
 | `viewer.js` | Draws the 3D model inside the tab |
+| `spacemouse.js` | Connects the tab to the software of 3Dconnexion, so that a 3D mouse moves the model |
 | `designs.js` | The overview: finds the designs, leaves out those that git ignores, and puts them in groups |
 | `overview.js` | Draws the tiles of the overview inside its tab, and filters them |
 | `icons/` | The icon of the button that shows the overview, for light and dark themes |
@@ -30,6 +31,8 @@ It is plain JavaScript, without a build step and without dependencies.
   exported as a GLB file in the meantime.
 - Pictures and models are kept in the storage folder that VS Code gives the extension, for the newest version of each design.
   Files that were not used for a month are removed when the extension starts, but not when SolidCraft is not found.
+- The messages of the 3Dconnexion server in `test/spacemouse.js` follow a recording from version 1.5.0 on a Mac. A matrix has
+  the directions and the place of the camera in its columns.
 - The edge lines are worked out from the mesh, so a smooth transition between two faces has no line.
 - A change of view goes twice as fast as in SolidCraft.
 - `.vscodeignore` keeps files out of the package. The screenshot is left out too, because the Marketplace and VS Code show the

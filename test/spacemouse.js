@@ -262,3 +262,74 @@ test('a zoom that arrives while the tab has no size does nothing', async () => {
   page.settle();
   assert.deepStrictEqual(page.camera(), before);
 });
+
+/** The controls with these settings of the 3D mouse in SolidCraft. */
+const withCap = (page, prefs) => page.evaluate(`({ ...ScControls.resolve({ ...ScControls.readPrefs(''), ...${JSON.stringify(prefs)} }), animate: false })`);
+
+test('the speed and the directions of SolidCraft apply to the movements of the cap', async () => {
+  const { page, server } = await open();
+  page.send({ controls: withCap(page, { space_mouse_speed: 2, space_mouse_reverse: [true, false, false, false, false, false] }) });
+  await server.read('view.affine');
+  const [, , , x, y] = await server.read('view.extents');
+  await server.write('motion', true);
+  // The software moves the model 1 unit to the left, and makes it 1.5 times as large.
+  await server.write('view.affine', [1, 0, 0, 1, 0, 0, -1, -50, 0, 1, 0, 0, 0, 0, 0, 1]);
+  page.settle();
+  near(page.camera().origin, [54, 0], 'twice as far, to the right');
+  await server.write('view.extents', [-x / 1.5, -y / 1.5, -100, x / 1.5, y / 1.5, 100]);
+  page.settle();
+  near([page.camera().scale], [27 * 1.5 ** 2], 'zoom');
+  await server.write('motion', false);
+  // Without a movement of the cap, the camera is that of the software.
+  await server.write('view.affine', [1, 0, 0, 1, 0, 0, -1, -50, 0, 1, 0, 0, 0, 0, 0, 1]);
+  await server.write('view.extents', [-x, -y, -100, x, y, 100]);
+  page.settle();
+  near([page.camera().scale, ...page.camera().origin], [27, -27, 0], 'as sent');
+});
+
+test('two axes that are exchanged in SolidCraft are exchanged in the preview', async () => {
+  const { page, server } = await open();
+  page.send({ controls: withCap(page, { space_mouse_axis_source: [1, 0, 2, 3, 4, 5] }) });
+  await server.read('view.affine');
+  const [, , , x, y] = await server.read('view.extents');
+  await server.write('motion', true);
+  await server.write('view.extents', [-x / 1.5, -y / 1.5, -100, x / 1.5, y / 1.5, 100]);
+  page.settle();
+  const { scale, origin } = page.camera();
+  near([scale], [27], 'no zoom');
+  // The zoom takes as long as a push to the side over this part of the height of the tab.
+  near(origin, [(Math.log(1.5) / 1.5) * 0.6 * 600, 0], 'to the right');
+});
+
+test('the tab leaves the 3D mouse alone when it is off in SolidCraft', async () => {
+  const { page, server } = await open();
+  page.send({ controls: withCap(page, { space_mouse_enabled: false }) });
+  assert.strictEqual(server.focus(), false);
+  page.send({ controls: withCap(page, {}) });
+  assert.strictEqual(server.focus(), true);
+});
+
+test('with a fixed vertical axis, a tilted view of the software is shown from the same side', async () => {
+  const { page, server } = await open({ freeTurn: false });
+  await server.read('view.affine');
+  // A camera to the right and above, which lies on its side.
+  const tilted = page.evaluate('(() => { const d = ScCamera.level(1.5, 0.6); return ScCamera.turned(d, d.b, 0.3); })()');
+  const { r, u, b } = tilted;
+  await server.write('view.affine', [...[0, 1, 2].flatMap((k) => [r[k], u[k], b[k], b[k] * 50]), 0, 0, 0, 1]);
+  page.settle();
+  near(page.camera().b, [...b], 'side');
+  assert(Math.abs(page.camera().r[2]) < 1e-6, 'upright');
+});
+
+test('a movement that ends while there is no model does not go on', async () => {
+  const { page, server } = await open();
+  page.send({ controls: withCap(page, { space_mouse_speed: 2 }) });
+  await server.write('motion', true);
+  page.send({ model: null });
+  await server.write('motion', false);
+  await page.load(CUBE);
+  await server.read('view.affine');
+  await server.write('view.affine', [1, 0, 0, 1, 0, 0, -1, -50, 0, 1, 0, 0, 0, 0, 0, 1]);
+  page.settle();
+  near(page.camera().origin, [-page.camera().scale, 0], 'as sent');
+});

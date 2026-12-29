@@ -42,6 +42,7 @@ const before = {
   freeTurn: true, scrolling: 'automatic', twoFingers: 'move', twoFingersShift: 'turn', scrollZoomKey: 'off',
   reverseMoveX: false, reverseMoveY: false, reverseTwoFingerTurn: false, wheelZoomSpeed: 1, smoothWheel: true,
   reverseZoom: false, reverseDragZoom: false, zoomToPointer: true, animate: true, animateSpeed: 2, middleDoubleClick: 'home',
+  cap: { on: true, upright: false, source: [0, 1, 2, 3, 4, 5], times: [1, 1, 1, 1, 1, 1], plain: true },
 };
 assert.deepStrictEqual(follow({ nav: 'fusion', free_orbit: true, nav_button_map: {}, look_at_speed: 1 }), before);
 for (const text of [undefined, '', '{', '{"solidcraft.prefs": 3}', '{"solidcraft.prefs": "{broken"}', '{"solidcraft.prefs": "{}"}',
@@ -51,6 +52,19 @@ for (const text of [undefined, '', '{', '{"solidcraft.prefs": 3}', '{"solidcraft
 const odd = follow({ nav: 'later', free_orbit: 'yes', nav_button_map: [], look_at_speed: 900, wheel_zoom_speed: null, right_drag_orbits: false });
 assert.deepStrictEqual(odd, { ...before, freeTurn: false });
 assert.deepStrictEqual(follow({ nav: 'constructor', free_orbit: true }), before);
+
+// The settings of the 3D mouse.
+const capOf = (prefs) => follow(prefs).cap;
+assert.deepStrictEqual(capOf({ space_mouse_enabled: false, space_mouse_horizon_lock: true }), { ...before.cap, on: false, upright: true });
+assert.deepStrictEqual(capOf({ space_mouse_speed: 2, space_mouse_axis_speed: [1, 0.5, 1, 1, 0, 9], space_mouse_reverse: [false, true, false, false, false, false] }),
+  { ...before.cap, times: [2, -1, 2, 2, 0, 6], plain: false });
+assert.deepStrictEqual(capOf({ space_mouse_motion: 'target_camera' }), { ...before.cap, times: [-1, -1, -1, -1, -1, -1], plain: false });
+assert.deepStrictEqual(capOf({ space_mouse_axis_source: [0, 2, 1, 3, 4, 5] }), { ...before.cap, source: [0, 2, 1, 3, 4, 5], plain: false });
+assert.strictEqual(capOf({ space_mouse_speed: 90 }).times[0], 5);
+for (const value of [null, 7, 'x', {}, [], [1, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5, 0]]) {
+  assert.deepStrictEqual(capOf({ space_mouse_axis_source: value, space_mouse_axis_speed: value === null || !Array.isArray(value) ? value : [],
+    space_mouse_reverse: Array.isArray(value) ? [] : value }), before.cap, JSON.stringify(value));
+}
 
 // The ways in which a RON file can write the same text.
 const inside = '{"preferences":{"nav":"blender","note":"it\'s \\\\ é"}}';

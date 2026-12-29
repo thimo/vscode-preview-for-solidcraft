@@ -81,9 +81,13 @@ model when the mapping does not use it.
 ### 3D mouse
 
 A 3D mouse of 3Dconnexion works when the software of 3Dconnexion is installed and running. It moves the preview in the active
-tab while VS Code is the active program, and you do not have to click in the tab first. The speed, the directions and the turning
-point come from the settings of 3Dconnexion, and not from those of SolidCraft. With a fixed vertical axis, the 3D mouse does not
-tilt the model to the side either. The preview has no functions for the buttons of the device.
+tab while VS Code is the active program, and you do not have to click in the tab first. The movements come
+from the software of 3Dconnexion, with its own settings and its own turning point. On top of that, the preview follows these
+settings on the page "3D mouse" of SolidCraft: the switch that turns it on, the speeds, Invert, the movement for each axis, the
+motion model, and the level horizon. A level horizon also stops the model from turning over the top.
+
+With a fixed vertical axis, the 3D mouse does not tilt the model to the side either. The preview has no functions for the buttons
+of the device.
 
 ## Settings
 

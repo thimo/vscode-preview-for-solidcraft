@@ -1,6 +1,6 @@
 const assert = require('assert');
 const test = require('node:test');
-const { level, isLevel, anglesOf, turned, dragged, snapped, around, levelStep, glide, add, dot } = require('../camera.js');
+const { level, isLevel, anglesOf, turned, dragged, snapped, around, capMotion, capMoved, CAP, glide, add, dot } = require('../camera.js');
 
 const QUARTER = Math.PI / 2;
 /** The number of pixels of a drag that turns a quarter. */
@@ -23,6 +23,7 @@ const square = (d, message) => {
   near([dot(d.r, d.r), dot(d.u, d.u), dot(d.b, d.b), dot(d.r, d.u), dot(d.u, d.b), dot(d.b, d.r)], [1, 1, 1, 0, 0, 0], message);
   near([d.r[1] * d.u[2] - d.r[2] * d.u[1], d.r[2] * d.u[0] - d.r[0] * d.u[2], d.r[0] * d.u[1] - d.r[1] * d.u[0]], d.b, message);
 };
+const unitOf = (v) => v.map((n) => n / Math.hypot(...v));
 const at = (d) => ({ ...d, target: [0, 0, 0], w: 1, h: 1 });
 
 test('a level camera has Z up, and stands at the front, the right and above', () => {
@@ -149,46 +150,84 @@ test('a glide between level cameras stays level and takes the short way around',
   near(half.b.slice(1, 2), [Math.cos(0.4)], 'back');
 });
 
-/** Turns another camera from `start` around its own direction `key` in small steps, and lets a level camera follow it. */
-function follow(start, key, angle, other = start) {
+/** Turns another camera from `other` around its own direction `key` in small steps, and lets a camera follow it. */
+function follow(start, key, angle, { other = start, axis, times = 1, ...how } = {}) {
   let [camera, before] = [at(start), at(other)];
   for (let step = 0; step < 100; step++) {
-    const after = { ...before, ...turned(before, before[key], angle / 100) };
-    camera = levelStep(camera, before, after, [0, 0, 0]);
+    const after = { ...before, ...turned(before, axis || before[key], angle / 100) };
+    const motion = capMotion(before, after, [0, 0, 0], 2).map((n) => n * times);
+    camera = capMoved(camera, motion, [0, 0, 0], 2, { ...how, level: isLevel(before) && isLevel(after) });
     before = after;
   }
   return camera;
 }
 
-test('a level camera follows the turns of another camera, and stays level', () => {
-  sameDirections(follow(FRONT, 'u', QUARTER), level(QUARTER, 0), 'to the right');
-  sameDirections(follow(FRONT, 'r', -0.5), level(0, 0.5), 'up');
-  sameDirections(follow(FRONT, 'r', -2), TOP, 'no further than above', 1e-3);
-  sameDirections(follow(FRONT, 'b', 1), FRONT, 'a roll from the front does nothing');
-  sameDirections(follow(level(0, QUARTER - 0.01), 'b', 1), level(1, QUARTER - 0.01), 'a roll from above turns', 1e-3);
-  // The other camera lies on its side. A turn to the right on its screen is still a turn to the right.
-  sameDirections(follow(ISO, 'u', 0.5, TILTED), follow(ISO, 'u', 0.5), 'from a tilted camera');
-  assert(isLevel(follow(ISO, 'u', 3, TILTED)));
+test('the movement of the cap has the directions of a 3D mouse', () => {
+  const camera = { ...at(ISO), target: [1, 2, 3] };
+  const motion = (after) => capMotion(camera, { ...camera, ...after }, [0, 0, 0], 4);
+  // The camera goes the other way than the model.
+  near(motion({ target: add(camera.target, ISO.r, -CAP.move * 4) }), [1, 0, 0, 0, 0, 0], 'to the right');
+  near(motion({ target: add(camera.target, ISO.u, CAP.move * 4) }), [0, 0, 1, 0, 0, 0], 'down');
+  const turn = (key, angle) => motion(around(camera, turned(ISO, ISO[key], angle), [0, 0, 0]));
+  near(turn('r', -0.2), [0, 0, 0, 0.2 / CAP.turn, 0, 0], 'the top to the viewer');
+  near(turn('b', -0.2), [0, 0, 0, 0, 0.2 / CAP.turn, 0], 'a roll');
+  near(turn('u', 0.2), [0, 0, 0, 0, 0, 0.2 / CAP.turn], 'a twist');
 });
 
-test('a level camera takes over another camera that is level', () => {
-  const target = [1, 2, 3];
-  for (const to of [FRONT, BACK, TOP]) {
-    const moved = levelStep(at(ISO), at(TILTED), { ...at(to), target, w: 5 }, [0, 0, 0]);
-    sameDirections(moved, to, 'directions');
-    assert.deepStrictEqual([moved.target, moved.w], [target, 1]);
+test('a camera that follows the cap ends where the cap brought the other camera', () => {
+  const pivot = [0.5, -0.2, 0.3];
+  for (const [name, start] of Object.entries({ FRONT, ISO, TILTED })) {
+    const before = { ...at(start), target: [1, 2, 3] };
+    const turnedOne = around(before, turned(start, unitOf([1, 2, -1]), 0.7), pivot);
+    const after = { ...turnedOne, target: add(turnedOne.target, turnedOne.r, 0.4) };
+    const followed = capMoved(before, capMotion(before, after, pivot, 3), pivot, 3);
+    sameDirections(followed, after, name);
+    near(['r', 'u'].map((k) => dot(followed.target, after[k])), ['r', 'u'].map((k) => dot(after.target, after[k])), `${name} place`);
+  }
+  sameDirections(follow(ISO, 'u', 0.5, { times: 2 }), turned(ISO, ISO.u, 1), 'twice as fast');
+  sameDirections(follow(ISO, 'u', 0.5, { times: -1 }), turned(ISO, ISO.u, -0.5), 'the other way');
+});
+
+test('an upright camera follows the cap and stays level', () => {
+  const upright = true;
+  sameDirections(follow(FRONT, 'u', QUARTER, { upright }), level(QUARTER, 0), 'to the right');
+  sameDirections(follow(FRONT, 'r', -0.5, { upright }), level(0, 0.5), 'up');
+  sameDirections(follow(FRONT, 'r', -2, { upright }), TOP, 'no further than above', 1e-3);
+  sameDirections(follow(FRONT, 'b', 1, { upright }), FRONT, 'a roll from the front does nothing');
+  sameDirections(follow(level(0, QUARTER - 0.01), 'b', 1, { upright }), level(1, QUARTER - 0.01), 'a roll from above turns', 1e-3);
+  // The other camera lies on its side. A turn to the right on its screen is still a turn to the right.
+  sameDirections(follow(ISO, 'u', 0.5, { upright, other: TILTED }), level(Math.PI / 4 + 0.5, Math.asin(1 / Math.sqrt(3))), 'from a tilted camera');
+});
+
+test('a cap that keeps the horizon level turns around the vertical axis at each speed', () => {
+  const pitch = Math.asin(1 / Math.sqrt(3));
+  for (const upright of [true, false]) {
+    for (const times of [1, 2, -1]) {
+      const camera = follow(ISO, null, 1, { axis: [0, 0, 1], times, upright });
+      sameDirections(camera, level(Math.PI / 4 + times, pitch), `${upright} ${times}`);
+    }
   }
 });
 
-test('a level camera moves over the screen as far as the other camera', () => {
-  const before = { ...at(TILTED), target: [1, 2, 3] };
-  const after = { ...before, target: add(add(before.target, TILTED.r, 2), TILTED.u, -1) };
-  const moved = levelStep(at(FRONT), before, after, [5, 5, 5]);
-  sameDirections(moved, FRONT, 'not turned');
-  near([dot(moved.target, FRONT.r), dot(moved.target, FRONT.u)], [2, -1], 'moved');
-  // While the other camera turns around the pivot, the pivot keeps its place on screen.
-  const pivot = [0.5, -0.2, 0.3];
-  const turning = { ...before, ...around(before, turned(TILTED, TILTED.u, 0.2), pivot) };
-  const kept = levelStep(at(ISO), before, turning, pivot);
-  near(['r', 'u'].map((k) => dot(add(pivot, kept.target, -1), kept[k])), ['r', 'u'].map((k) => dot(pivot, ISO[k])), 'pivot');
+test('a roll of the cap turns the model when another movement of the cap drives it', () => {
+  const rolled = capMoved(at(ISO), [0, 0, 0, 0, -0.1, 0], [0, 0, 0], 2, { level: true });
+  sameDirections(rolled, turned(ISO, ISO.b, 0.1 * CAP.turn), 'roll');
+});
+
+test('from above and below, a roll of the cap stays a roll', () => {
+  for (const [name, start] of Object.entries({ above: level(0.4, QUARTER), below: level(0.4, -QUARTER) })) {
+    near(capMotion(at(start), at(turned(start, start.b, 0.2)), [0, 0, 0], 2), [0, 0, 0, 0, -0.2 / CAP.turn, 0], name);
+  }
+});
+
+test('a tilted camera comes upright in steps when the horizon has to be level', () => {
+  let camera = at(turned(ISO, ISO.b, 3));
+  const leans = [3];
+  for (let step = 0; step < 60; step++) {
+    camera = capMoved(camera, [0, 0, 0, 0, 0, 0], [0, 0, 0], 2, { upright: true });
+    leans.push(Math.atan2(dot(camera.r, ISO.u), dot(camera.r, ISO.r)));
+  }
+  near([leans[1]], [2.7], 'the first step');
+  assert(leans.every((lean, k) => !k || lean <= leans[k - 1]));
+  sameDirections(camera, ISO, 'upright');
 });

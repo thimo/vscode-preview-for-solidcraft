@@ -2,7 +2,7 @@
   "name": "preview-for-solidcraft",
   "displayName": "Preview for SolidCraft",
   "description": "Shows a SolidCraft design file (.sc) as a 3D model that can be turned.",
-  "version": "0.9.9",
+  "version": "0.9.10",
   "publisher": "thimo",
   "license": "MIT",
   "author": {

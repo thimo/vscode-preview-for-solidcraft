@@ -71,6 +71,8 @@ const ScControls = (() => {
     nav: 'fusion', nav_button_map: {}, free_orbit: false, right_drag_orbits: true, zoom_to_cursor: true, zoom_reverse: false,
     wheel_zoom_speed: 1, smooth_wheel_zoom: true, trackpad_pan: true, trackpad_zoom_modifier: 'off', pan_reverse_x: false,
     pan_reverse_y: false, orbit_reverse: false, look_at_anim: true, look_at_speed: 1, middle_double_click: 'home',
+    space_mouse_enabled: true, space_mouse_speed: 1, space_mouse_reverse: Array(6).fill(false), space_mouse_axis_speed: Array(6).fill(1),
+    space_mouse_axis_source: [0, 1, 2, 3, 4, 5], space_mouse_motion: 'object', space_mouse_horizon_lock: false,
   };
   // What the preview uses when SolidCraft's file cannot be read.
   const WITHOUT_FILE = { ...DEFAULTS, free_orbit: true };
@@ -105,7 +107,8 @@ const ScControls = (() => {
       const prefs = { ...DEFAULTS };
       for (const name of Object.keys(DEFAULTS)) {
         const value = own(saved, name);
-        if (typeof value === typeof DEFAULTS[name] && isObject(value) === isObject(DEFAULTS[name])) {
+        if (typeof value === typeof DEFAULTS[name] && isObject(value) === isObject(DEFAULTS[name])
+          && Array.isArray(value) === Array.isArray(DEFAULTS[name])) {
           prefs[name] = value;
         }
       }
@@ -119,6 +122,26 @@ const ScControls = (() => {
   function ownDrag(button, text) {
     const match = /^((?:(?:shift|ctrl|alt)\+)*)(orbit|pan|zoom|none)$/.exec(text);
     return match && on(button, match[1].split('+').filter(Boolean), { orbit: 'turn', pan: 'move', zoom: 'zoom', none: null }[match[2]]);
+  }
+
+  /**
+   * What SolidCraft's settings do with the six movements of the cap of a 3D mouse: movement `source[k]` drives axis `k`,
+   * `times[k]` as far. `plain` tells that this changes nothing.
+   */
+  function capFrom(prefs) {
+    const within = (value, low, high) => (typeof value === 'number' ? Math.max(low, Math.min(high, value)) : 1);
+    const all = [0, 1, 2, 3, 4, 5];
+    const chosen = prefs.space_mouse_axis_source;
+    const source = chosen.length === 6 && all.every((k) => chosen.includes(k)) ? chosen : all;
+    const speed = within(prefs.space_mouse_speed, 0.1, 5) * (prefs.space_mouse_motion === 'target_camera' ? -1 : 1);
+    const times = all.map((k) => speed * within(prefs.space_mouse_axis_speed[k], 0, 3) * (prefs.space_mouse_reverse[k] === true ? -1 : 1));
+    return {
+      on: prefs.space_mouse_enabled,
+      upright: prefs.space_mouse_horizon_lock,
+      source,
+      times,
+      plain: all.every((k) => source[k] === k && times[k] === 1),
+    };
   }
 
   /**
@@ -165,6 +188,7 @@ const ScControls = (() => {
       zoomToPointer: either(chosen.zoomTo, 'pointer', 'middle', prefs.zoom_to_cursor),
       animate: either(chosen.animation, 'on', 'off', prefs.look_at_anim),
       animateSpeed: ANIMATE_SPEED * (isSpeed(prefs.look_at_speed) ? prefs.look_at_speed : 1),
+      cap: capFrom(prefs),
       middleDoubleClick: ['fit', 'off'].includes(doubleClick) ? doubleClick : 'home',
     };
   }

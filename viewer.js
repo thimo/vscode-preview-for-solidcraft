@@ -650,8 +650,10 @@
   // --- The 3D mouse -------------------------------------------------------------------------------------------------
 
   let active = false; // This tab is the one that the user works in.
+  let capMoves = false; // The user moves the cap. Else, the software changes the view by itself, such as for Fit.
   let capPivot = [0, 0, 0]; // The point that the 3D mouse turns around.
   let capCamera = null; // The camera as the software of the 3D mouse has it. It can lie on its side when ours is level.
+  let capHeight = 0; // The height of the view as that software has it.
   let ray = null; // The place from which the 3D mouse looks for the surface of the model.
 
   // How far the camera of the 3D mouse stands from the middle of the model. The view has no perspective, so it only has to
@@ -677,7 +679,8 @@
         return undefined; // The tab is not shown.
       }
       endGlide();
-      const [x, y] = [canvas.clientWidth / 2 / scale(), canvas.clientHeight / 2 / scale()];
+      const [x, y] = [canvas.clientWidth / 2 / scale(), viewHeight() / 2];
+      capHeight = 2 * y;
       return [-x, -y, -2 * standOff(), x, y, 2 * standOff()];
     },
     'model.extents': () => [...size.map((n) => -n), ...size],
@@ -690,9 +693,28 @@
     },
   };
 
+  const viewHeight = () => canvas.clientHeight / scale();
+  const upright = () => !controls.freeTurn || controls.cap.upright;
+
+  /** Whether the camera of the software is shown as it is. The settings of SolidCraft only apply to movements of the cap. */
+  const asSent = () => !capMoves || controls.cap.plain;
+
+  /** Moves the model by the movement `motion` of the cap, with the settings of SolidCraft unless `settings` is false. */
+  function capStep(motion, settings, level = false) {
+    const { source, times } = controls.cap;
+    const step = settings ? source.map((from, k) => motion[from] * times[k]) : motion;
+    camera = ScCamera.capMoved(camera, step, capPivot, viewHeight(), { upright: upright(), level });
+    if (step[1]) {
+      zoomBy(Math.exp(step[1] * ScCamera.CAP.zoom), [0, 0]);
+    }
+    fitted = false;
+    redraw();
+  }
+
   /** What the software of the 3D mouse changes. */
   const capWrites = {
     'motion': (on) => {
+      capMoves = on;
       if (on) {
         endGlide();
         wheelLeft = 0;
@@ -703,18 +725,33 @@
     },
     'view.affine': (m) => {
       endGlide();
-      const [r, u, b, from] = [0, 1, 2, 3].map((k) => [m[k], m[k + 4], m[k + 8]]);
+      const [r, u, b, place] = [0, 1, 2, 3].map((k) => [m[k], m[k + 4], m[k + 8]]);
       // Turning by nothing squares the directions up.
-      const sent = { ...ScCamera.turned({ r, u, b }, b, 0), target: ScCamera.add(from, b, -standOff()) };
-      camera = controls.freeTurn ? { ...camera, ...sent } : ScCamera.levelStep(camera, capCamera || camera, sent, capPivot);
+      const sent = { ...ScCamera.turned({ r, u, b }, b, 0), target: ScCamera.add(place, b, -standOff()) };
+      if (asSent() && (!upright() || ScCamera.isLevel(sent))) {
+        camera = { ...camera, ...sent };
+      } else if (!capMoves) {
+        camera = ScCamera.around({ ...camera, ...sent }, ScCamera.dragged(sent, 0, 0, false), capPivot);
+      } else {
+        const from = capCamera || camera;
+        capStep(ScCamera.capMotion(from, sent, capPivot, capHeight || viewHeight()), !asSent(),
+          ScCamera.isLevel(from) && ScCamera.isLevel(sent));
+      }
       capCamera = sent;
       fitted = false;
       redraw();
     },
-    'view.extents': ([x0, , , x1]) => {
-      if (scale() && x1 > x0) {
-        zoomBy(canvas.clientWidth / (x1 - x0) / scale(), [0, 0]);
+    'view.extents': ([x0, y0, , x1, y1]) => {
+      if (!scale() || !(x1 > x0 && y1 > y0)) {
+        return;
       }
+      if (asSent()) {
+        zoomBy(canvas.clientWidth / (x1 - x0) / scale(), [0, 0]);
+      } else {
+        const larger = (capHeight || viewHeight()) / (y1 - y0);
+        capStep([0, Math.log(larger) / ScCamera.CAP.zoom, 0, 0, 0, 0], true);
+      }
+      capHeight = y1 - y0;
     },
     'pivot.position': (point) => {
       capPivot = point;
@@ -728,6 +765,9 @@
     read: (name) => (parts && capReads[name] ? capReads[name]() : undefined),
     write: (name, value) => parts && capWrites[name] && capWrites[name](value),
   });
+
+  /** Lets the 3D mouse move this tab when the user works in it, unless SolidCraft's settings turn the 3D mouse off. */
+  const updateCap = () => cap.use(active && !!parts && controls.cap.on);
 
   new ResizeObserver(() => {
     framePicture();
@@ -757,9 +797,10 @@
     if (parts) {
       release(parts);
       parts = null;
+      capMoves = false;
       camera = { ...camera, ...ScCamera.level(...VIEWS[lastView]) };
       fitted = true;
-      cap.use(false);
+      updateCap();
     }
     axes.draw(camera);
     setMode(false);
@@ -798,7 +839,7 @@
       parts.forEach(uploadSurface);
       loading.hidden = true;
       setMode(true);
-      cap.use(active);
+      updateCap();
       redraw();
       for (const part of bodies) {
         await pause();
@@ -822,10 +863,11 @@
     if (data.controls) {
       controls = data.controls;
       standUp();
+      updateCap();
     }
     if (data.active !== undefined) {
       active = data.active;
-      cap.use(active && !!parts);
+      updateCap();
     }
     if (data.picture) {
       showPicture(data.picture);

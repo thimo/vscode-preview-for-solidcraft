@@ -77,23 +77,69 @@ const ScCamera = (() => {
     return { ...camera, ...d, target };
   }
 
+  // How far the cap of a 3D mouse moves the view in a second when it is pushed all the way, as in SolidCraft: in heights of
+  // the view, in powers of e, and in radians.
+  const CAP = { move: 0.6, zoom: 1.5, turn: 2 };
+
+  /** The turn from the directions `before` to `after`, in radians around the `r`, `u` and `b` of `before`. */
+  function turnBetween(before, after) {
+    const m = (i, j) => dot(before[i], after[j]);
+    const axis = [m('b', 'u') - m('u', 'b'), m('r', 'b') - m('b', 'r'), m('u', 'r') - m('r', 'u')];
+    const sine = Math.hypot(...axis);
+    const angle = Math.atan2(sine, m('r', 'r') + m('u', 'u') + m('b', 'b') - 1);
+    return axis.map((n) => (sine > 1e-12 ? (n / sine) * angle : 0));
+  }
+
   /**
-   * `camera` after the step from `before` to `after` of another camera, which turned around `pivot` and can lie on its side.
-   * The result is always level, and is the other camera itself when that one is level. Otherwise, a roll of the other camera
-   * only counts from above and below, where it is a turn around the vertical axis.
+   * The movement of the cap that brings a view `height` high from the camera `before` to `after`, while it turns around
+   * `pivot`. Its six numbers are those of a 3D mouse: how far the model moves to the right, to the viewer and down, and how
+   * far it turns around those three. The unit is a second of the cap pushed all the way.
    */
-  function levelStep(camera, before, after, pivot) {
-    if (isLevel(after)) {
-      return { ...camera, r: after.r, u: after.u, b: after.b, target: after.target };
-    }
-    const pitch = anglesOf(camera)[1];
-    const roll = Math.atan2(dot(after.r, before.u), dot(after.u, before.u));
-    const yaw = Math.atan2(dot(after.b, before.r), dot(after.b, before.b)) + roll * Math.sin(pitch);
-    const tilt = Math.asin(clamp(dot(after.b, before.u), -1, 1));
-    const moved = around(camera, dragged(camera, -yaw / TURN_PER_PIXEL, tilt / TURN_PER_PIXEL, false), pivot);
-    // How far the pivot moved over the screen of the other camera.
+  function capMotion(before, after, pivot, height) {
     const shift = (key) => dot(add(pivot, after.target, -1), after[key]) - dot(add(pivot, before.target, -1), before[key]);
-    return { ...moved, target: add(add(moved.target, moved.r, -shift('r')), moved.u, -shift('u')) };
+    let [x, y, z] = turnBetween(before, after);
+    // Straight from above or below, a turn around the vertical axis is a roll of the cap.
+    const steep = (d) => Math.abs(d.b[2]) > 1 - 1e-9;
+    if (isLevel(before) && isLevel(after) && !steep(before) && !steep(after)) {
+      // A turn around the vertical axis counts as one around the up direction of the screen.
+      const [a, c] = [anglesOf(before), anglesOf(after)];
+      const yaw = c[0] - a[0];
+      [x, y, z] = [a[1] - c[1], Math.atan2(Math.sin(yaw), Math.cos(yaw)), 0];
+    }
+    const far = CAP.move * height;
+    // The model turns the other way than the camera. The third direction is down, so that one keeps its sign.
+    return [shift('r') / far, 0, -shift('u') / far, -x / CAP.turn, -z / CAP.turn, y / CAP.turn];
+  }
+
+  /**
+   * `camera` after the movement `motion` of the cap, without the zoom, in a view `height` high. The model turns around
+   * `pivot`. With `upright` the vertical axis stays upright, and a roll only counts from above and below, where it is a turn
+   * around that axis. A camera that lies on its side comes upright in a number of steps. With `level` the cap itself keeps a
+   * level camera level, so it turns around the vertical axis too.
+   */
+  function capMoved(camera, motion, pivot, height, { upright = false, level: levelCap = false } = {}) {
+    const [x, y, z] = [-motion[3], motion[5], -motion[4]].map((n) => n * CAP.turn);
+    let d;
+    if (upright) {
+      const yaw = y + z * Math.sin(anglesOf(camera)[1]);
+      d = dragged(camera, -yaw / TURN_PER_PIXEL, -x / TURN_PER_PIXEL, false);
+      const straight = dragged(camera, 0, 0, false);
+      const lean = Math.atan2(dot(camera.r, straight.u), dot(camera.r, straight.r));
+      if (Math.abs(lean) > 0.01) {
+        d = turned(d, d.b, lean * 0.9);
+      }
+    } else if (levelCap && isLevel(camera)) {
+      d = turned(camera, [0, 0, 1], y);
+      d = turned(d, d.r, x);
+      d = z ? turned(d, d.b, z) : d;
+    } else {
+      const angle = Math.hypot(x, y, z);
+      const axis = add(add(camera.r.map((n) => n * x), camera.u, y), camera.b, z);
+      d = angle ? turned(camera, unit(axis), angle) : camera;
+    }
+    const moved = around(camera, { r: d.r, u: d.u, b: d.b }, pivot);
+    const far = CAP.move * height;
+    return { ...moved, target: add(add(moved.target, moved.r, -motion[0] * far), moved.u, motion[2] * far) };
   }
 
   /** A move from `from` to `to`: `at(seconds)` gives the camera, and `seconds` is how long the move takes. */
@@ -136,7 +182,7 @@ const ScCamera = (() => {
     return { to, seconds, at };
   }
 
-  return { level, isLevel, anglesOf, turned, dragged, snapped, around, levelStep, glide, add, dot };
+  return { level, isLevel, anglesOf, turned, dragged, snapped, around, capMotion, capMoved, CAP, glide, add, dot };
 })();
 if (typeof module !== 'undefined') {
   module.exports = ScCamera;

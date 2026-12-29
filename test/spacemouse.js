@@ -219,13 +219,25 @@ test('a server that does not answer is given up, and is asked again for a tab th
 
 test('with a fixed vertical axis, the 3D mouse does not tilt the model to the side', async () => {
   const { page, server } = await open({ freeTurn: false });
+  const m = await server.read('view.affine');
+  const before = page.camera();
   const [c, s] = [Math.cos(0.3), Math.sin(0.3)];
-  // From the front, rolled around the line of sight.
-  await server.write('view.affine', [c, -s, 0, 0, 0, 0, -1, -50, s, c, 0, 0, 0, 0, 0, 1]);
+  // The columns of the matrix are the directions to the right, up and to the viewer. This rolls the first two.
+  const rolled = [0, 1, 2].flatMap((k) => {
+    const [r, u, b, from] = m.slice(k * 4, k * 4 + 4);
+    return [r * c + u * s, u * c - r * s, b, from];
+  });
+  await server.write('view.affine', [...rolled, 0, 0, 0, 1]);
   page.settle();
   const { r, u, b, origin } = page.camera();
-  near([...r, ...u, ...b], [1, 0, 0, 0, 0, 1, 0, -1, 0]);
-  near(origin, [0, 0]);
+  assert(Math.abs(r[2]) < 1e-6 && u[2] > 0, 'upright');
+  near([b[2]], [before.b[2]], 'height');
+  near(origin, before.origin, 'place');
+  // A view button of the 3D mouse sends a level camera, which is shown as it is.
+  await server.write('view.affine', [0, 0, 1, 50, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
+  page.settle();
+  const right = page.camera();
+  near([...right.r, ...right.u, ...right.b], [0, 1, 0, 0, 0, 1, 1, 0, 0]);
 });
 
 test('a save keeps the camera when the server moved it without a movement of the 3D mouse', async () => {

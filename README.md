@@ -93,7 +93,7 @@ VS Code goes before the one in SolidCraft, and a change applies to the open prev
 | Setting | What it sets | Choices |
 |---|---|---|
 | `previewForSolidcraft.controls` | What each mouse button does | Follow SolidCraft, Fusion, Onshape, SolidWorks, Creo, Inventor, Alias, Maya, Blender, Tinkercad, OpenSCAD, FreeCAD Gesture or HFSS |
-| `previewForSolidcraft.orbit` | Whether the model can turn over the top | Follow SolidCraft, free, or a fixed vertical axis |
+| `previewForSolidcraft.orbit` | Whether the model can turn over the top | Follow SolidCraft, free, or a fixed vertical axis, which SolidCraft calls Turntable |
 | `previewForSolidcraft.scrolling` | Whether scrolling works as a mouse wheel or as two fingers on a trackpad | Automatic, mouse wheel or trackpad |
 | `previewForSolidcraft.zoomSpeed` | How fast the mouse wheel zooms | 0.25 to 4, or empty to follow SolidCraft |
 | `previewForSolidcraft.reverseZoom` | The direction of zooming | Follow SolidCraft, on or off |

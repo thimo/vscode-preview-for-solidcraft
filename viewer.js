@@ -651,6 +651,7 @@
 
   let active = false; // This tab is the one that the user works in.
   let capPivot = [0, 0, 0]; // The point that the 3D mouse turns around.
+  let capCamera = null; // The camera as the software of the 3D mouse has it. It can lie on its side when ours is level.
   let ray = null; // The place from which the 3D mouse looks for the surface of the model.
 
   // How far the camera of the 3D mouse stands from the middle of the model. The view has no perspective, so it only has to
@@ -668,6 +669,7 @@
     'view.rotatable': () => true,
     'view.affine': () => {
       const now = gliding ? gliding.to : camera;
+      capCamera = now;
       return matrix(now, ScCamera.add(now.target, now.b, standOff() - ScCamera.dot(now.target, now.b)));
     },
     'view.extents': () => {
@@ -703,11 +705,9 @@
       endGlide();
       const [r, u, b, from] = [0, 1, 2, 3].map((k) => [m[k], m[k + 4], m[k + 8]]);
       // Turning by nothing squares the directions up.
-      camera = { ...camera, ...ScCamera.turned({ r, u, b }, b, 0), target: ScCamera.add(from, b, -standOff()) };
-      if (!controls.freeTurn) {
-        // The vertical axis stays upright, as with the other controls.
-        camera = ScCamera.around(camera, ScCamera.dragged(camera, 0, 0, false), capPivot);
-      }
+      const sent = { ...ScCamera.turned({ r, u, b }, b, 0), target: ScCamera.add(from, b, -standOff()) };
+      camera = controls.freeTurn ? { ...camera, ...sent } : ScCamera.levelStep(camera, capCamera || camera, sent, capPivot);
+      capCamera = sent;
       fitted = false;
       redraw();
     },

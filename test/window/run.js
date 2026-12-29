@@ -355,6 +355,30 @@ async function main() {
   assert.deepStrictEqual([...zooms].sort(), ['zoom in', 'zoom out'], 'the mouse wheel zooms both ways');
   passed('a changed setting applies to the open preview, and the mouse wheel zooms');
 
+  // SolidCraft replaces its settings file with a new one. With Turntable, a drag stops when the model is seen from above.
+  const orbitStyle = async (free) => {
+    const prefs = JSON.stringify({ preferences: { free_orbit: free } });
+    fs.writeFileSync(inside('solidcraft', 'app.new'), `{"solidcraft.prefs": ${JSON.stringify(prefs)}}`);
+    fs.renameSync(inside('solidcraft', 'app.new'), inside('solidcraft', 'app.ron'));
+    await wait(1500);
+  };
+  const dragDown = async () => {
+    const [x, y] = at(0.4, 0.3);
+    await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 });
+    await mouse('mouseMoved', x, y + 200, { button: 'left', buttons: 1 });
+    await mouse('mouseReleased', x, y + 200, { button: 'left', clickCount: 1 });
+    await wait(300);
+    // The axis widget shows how the model is turned.
+    return preview.run(() => document.getElementById('axes').innerHTML);
+  };
+  await orbitStyle(false);
+  await home();
+  const above = await dragDown();
+  assert.strictEqual(await dragDown(), above, 'Turntable stops above the model');
+  await orbitStyle(true);
+  assert.notStrictEqual(await dragDown(), above, 'Free goes over the top');
+  passed('the orbit style that is set in SolidCraft applies to the open preview');
+
   const [kept] = models();
   const straight = await home();
   await drag('middle')();

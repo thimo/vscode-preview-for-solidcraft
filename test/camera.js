@@ -1,6 +1,6 @@
 const assert = require('assert');
 const test = require('node:test');
-const { level, isLevel, anglesOf, turned, dragged, snapped, around, glide, add, dot } = require('../camera.js');
+const { level, isLevel, anglesOf, turned, dragged, snapped, around, levelStep, glide, add, dot } = require('../camera.js');
 
 const QUARTER = Math.PI / 2;
 /** The number of pixels of a drag that turns a quarter. */
@@ -147,4 +147,48 @@ test('a glide between level cameras stays level and takes the short way around',
   assert(isLevel(half));
   // The short way from 3 to -3 radians goes through the back, and not through the front.
   near(half.b.slice(1, 2), [Math.cos(0.4)], 'back');
+});
+
+/** Turns another camera from `start` around its own direction `key` in small steps, and lets a level camera follow it. */
+function follow(start, key, angle, other = start) {
+  let [camera, before] = [at(start), at(other)];
+  for (let step = 0; step < 100; step++) {
+    const after = { ...before, ...turned(before, before[key], angle / 100) };
+    camera = levelStep(camera, before, after, [0, 0, 0]);
+    before = after;
+  }
+  return camera;
+}
+
+test('a level camera follows the turns of another camera, and stays level', () => {
+  sameDirections(follow(FRONT, 'u', QUARTER), level(QUARTER, 0), 'to the right');
+  sameDirections(follow(FRONT, 'r', -0.5), level(0, 0.5), 'up');
+  sameDirections(follow(FRONT, 'r', -2), TOP, 'no further than above', 1e-3);
+  sameDirections(follow(FRONT, 'b', 1), FRONT, 'a roll from the front does nothing');
+  sameDirections(follow(level(0, QUARTER - 0.01), 'b', 1), level(1, QUARTER - 0.01), 'a roll from above turns', 1e-3);
+  // The other camera lies on its side. A turn to the right on its screen is still a turn to the right.
+  sameDirections(follow(ISO, 'u', 0.5, TILTED), follow(ISO, 'u', 0.5), 'from a tilted camera');
+  assert(isLevel(follow(ISO, 'u', 3, TILTED)));
+});
+
+test('a level camera takes over another camera that is level', () => {
+  const target = [1, 2, 3];
+  for (const to of [FRONT, BACK, TOP]) {
+    const moved = levelStep(at(ISO), at(TILTED), { ...at(to), target, w: 5 }, [0, 0, 0]);
+    sameDirections(moved, to, 'directions');
+    assert.deepStrictEqual([moved.target, moved.w], [target, 1]);
+  }
+});
+
+test('a level camera moves over the screen as far as the other camera', () => {
+  const before = { ...at(TILTED), target: [1, 2, 3] };
+  const after = { ...before, target: add(add(before.target, TILTED.r, 2), TILTED.u, -1) };
+  const moved = levelStep(at(FRONT), before, after, [5, 5, 5]);
+  sameDirections(moved, FRONT, 'not turned');
+  near([dot(moved.target, FRONT.r), dot(moved.target, FRONT.u)], [2, -1], 'moved');
+  // While the other camera turns around the pivot, the pivot keeps its place on screen.
+  const pivot = [0.5, -0.2, 0.3];
+  const turning = { ...before, ...around(before, turned(TILTED, TILTED.u, 0.2), pivot) };
+  const kept = levelStep(at(ISO), before, turning, pivot);
+  near(['r', 'u'].map((k) => dot(add(pivot, kept.target, -1), kept[k])), ['r', 'u'].map((k) => dot(pivot, ISO[k])), 'pivot');
 });

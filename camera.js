@@ -77,6 +77,25 @@ const ScCamera = (() => {
     return { ...camera, ...d, target };
   }
 
+  /**
+   * `camera` after the step from `before` to `after` of another camera, which turned around `pivot` and can lie on its side.
+   * The result is always level, and is the other camera itself when that one is level. Otherwise, a roll of the other camera
+   * only counts from above and below, where it is a turn around the vertical axis.
+   */
+  function levelStep(camera, before, after, pivot) {
+    if (isLevel(after)) {
+      return { ...camera, r: after.r, u: after.u, b: after.b, target: after.target };
+    }
+    const pitch = anglesOf(camera)[1];
+    const roll = Math.atan2(dot(after.r, before.u), dot(after.u, before.u));
+    const yaw = Math.atan2(dot(after.b, before.r), dot(after.b, before.b)) + roll * Math.sin(pitch);
+    const tilt = Math.asin(clamp(dot(after.b, before.u), -1, 1));
+    const moved = around(camera, dragged(camera, -yaw / TURN_PER_PIXEL, tilt / TURN_PER_PIXEL, false), pivot);
+    // How far the pivot moved over the screen of the other camera.
+    const shift = (key) => dot(add(pivot, after.target, -1), after[key]) - dot(add(pivot, before.target, -1), before[key]);
+    return { ...moved, target: add(add(moved.target, moved.r, -shift('r')), moved.u, -shift('u')) };
+  }
+
   /** A move from `from` to `to`: `at(seconds)` gives the camera, and `seconds` is how long the move takes. */
   function glide(from, to) {
     let turn;
@@ -117,7 +136,7 @@ const ScCamera = (() => {
     return { to, seconds, at };
   }
 
-  return { level, isLevel, anglesOf, turned, dragged, snapped, around, glide, add, dot };
+  return { level, isLevel, anglesOf, turned, dragged, snapped, around, levelStep, glide, add, dot };
 })();
 if (typeof module !== 'undefined') {
   module.exports = ScCamera;

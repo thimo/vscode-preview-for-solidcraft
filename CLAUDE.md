@@ -3,7 +3,7 @@
 @README.md
 
 - Replies, documents, code and commit messages are in English.
-- The SolidCraft source is in `../solidcraft`. Read it to copy behaviour, and do not change it from here.
+- The SolidCraft source is in `../../solidcraft`. Read it to copy behaviour, and do not change it from here.
 - Raise the version in `package.json` with every change that is installed. Then run `npm run package`, install the `.vsix` and
   commit. Describe a change that a user notices under `## Unreleased` in `CHANGELOG.md`.
 - `RELEASING.md` describes a release. Do not release, publish or tag without being asked.
